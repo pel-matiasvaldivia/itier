@@ -12,12 +12,12 @@
 #   itier.pymesenlinea.com.ar → http://<IP-LAN-de-este-host>:${LANDING_PORT:-8082}
 # limitando el firewall a la IP del VPS de NPM.
 
-name: itier-landing
+name: ${STACK_NAME:-itier-landing}
 
 services:
   landing:
     image: nginx:alpine
-    container_name: itier-landing
+    container_name: ${STACK_NAME:-itier-landing}
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
     volumes:

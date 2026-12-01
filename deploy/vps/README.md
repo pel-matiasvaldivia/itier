@@ -459,30 +459,28 @@ Desde ahí, cada instalador de appliance que genere la consola ya trae el túnel
 configurado. El nodo de malla `zabbix-proxy-gw` deja de ser necesario.
 
 
-## Producción en `itiers.io`
+## Producción en `itiers.io` (stack independiente en el mismo VPS)
 
-El mismo stack se publica también con el dominio propio, sin levantar nada nuevo: son reglas extra
-del túnel (ver `cloudflared/config.example.yml`) hacia los mismos puertos locales.
+Es una **segunda copia** del stack, aislada de la de `pymesenlinea.com.ar`: otro proyecto Compose
+(`STACK_NAME=itiers-vps` / `itiers-landing`), volúmenes y bases nuevos, puertos propios y secretos propios.
 
 | Hostname | Servicio local |
 |---|---|
-| `itiers.io`, `www.itiers.io` | `http://localhost:8082` (landing) |
-| `app.itiers.io` | `http://localhost:8083` (consola) |
-| `itsm.itiers.io` | `http://localhost:8884` (GLPI) |
-| `zabbix.itiers.io` | `http://localhost:8885` (Zabbix web) |
-| `mesh.itiers.io` | `http://localhost:8886` (alias de MeshCentral) |
-| `zbx.itiers.io` | `tcp://localhost:10051` |
+| `itiers.io`, `www.itiers.io` | `http://localhost:9082` (landing) |
+| `app.itiers.io` | `http://localhost:9083` (consola) |
+| `itsm.itiers.io` | `http://localhost:9884` (GLPI) |
+| `zabbix.itiers.io` | `http://localhost:9885` (Zabbix web) |
+| `mesh.itiers.io` | `http://localhost:9886` (MeshCentral) |
+| `zbx.itiers.io` | `tcp://localhost:11051` (Zabbix server; OpenWA en 9002) |
 
-Cada hostname necesita su registro DNS `CNAME` → `<UUID-del-túnel>.cfargotunnel.com` (proxied).
+Pasos (en un clon **nuevo**, p. ej. `/opt/itiers-io`; no en la carpeta del stack actual):
 
-Para pasar la consola a `app.itiers.io` en el `.env`:
-
-```
-ITIER_CONSOLE_PUBLIC_URL=https://app.itiers.io
-ITIER_PUBLIC_GLPI_URL=https://itsm.itiers.io
-ITIER_ZBX_PUBLIC_URL=https://zabbix.itiers.io
-MESH_FRAME_ORIGINS=https://app.itiers.io https://itierconsole.pymesenlinea.com.ar
+```bash
+git clone <repo> /opt/itiers-io && cd /opt/itiers-io/deploy/vps
+./preparar-itiers-io.sh          # genera .env (puertos, URLs, secretos) y landing/.env
+docker compose up -d && (cd ../../landing && docker compose up -d)
 ```
 
-Mantené los hostnames `pymesenlinea.com.ar` (sobre todo `itier-mesh`, `itier-itsm`, `itier-zbx`): los agentes
-instalados están atados a ellos. Tras el cambio, reinstalá la PWA y reactivá las notificaciones en el dominio nuevo.
+Luego repetí la instalación inicial (GLPI, Zabbix, tokens, usuario de servicio de Mesh, claves VAPID propias),
+poné `MESH_NEW_ACCOUNTS=false` tras crear tu admin de Mesh, y los agentes nuevos se instalan contra `mesh.itiers.io`.
+Los agentes del stack viejo siguen en `pymesenlinea.com.ar`. Cada hostname es un `CNAME` proxied al túnel.

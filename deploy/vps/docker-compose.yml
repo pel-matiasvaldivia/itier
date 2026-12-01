@@ -23,7 +23,7 @@
 #   GLPI 11 (imagen oficial reciente) pueden diferir; ver comentarios en el
 #   servicio `glpi` y deploy/vps/README.md.
 
-name: itier-vps
+name: ${STACK_NAME:-itier-vps}
 
 x-comun: &comun
   restart: unless-stopped
@@ -210,7 +210,7 @@ services:
       # Los zabbix-proxy de los clientes llegan por el Cloudflare Tunnel de este
       # VPS (ADR-0010), que entra por loopback: dejá ZBX_SERVER_BIND=127.0.0.1
       # para que el 10051 NO quede expuesto a internet.
-      - "${ZBX_SERVER_BIND:-0.0.0.0}:10051:10051"
+      - "${ZBX_SERVER_BIND:-0.0.0.0}:${ZBX_SERVER_PORT:-10051}:10051"
     # ⚠ Tiene que estar también en «publica»: Docker NO publica puertos de un
     # contenedor que solo vive en una red `internal: true` (la config los muestra,
     # pero el puerto no se abre). La base de datos sigue solo en «interna».
