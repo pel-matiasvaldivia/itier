@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Solicitar ayuda · iTiers</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ static_v('app.css') }}">
+</head>
+<body class="auth">
+  <main style="max-width:560px;margin:2rem auto;padding:0 16px">
+    <div class="card">
+    {% if not cli %}
+      <h1>Enlace no disponible</h1>
+      <p>Este enlace de ayuda ya no es válido. Escribí a <strong>soporte@itiers.io</strong> o pedile a tu administrador que actualice el ícono de ayuda del equipo.</p>
+    {% elif ticket %}
+      <h1>Recibimos tu pedido</h1>
+      <p class="muted">{{ cli.nombre }}</p>
+      <p>Tu pedido quedó registrado como <strong>#{{ ticket }}</strong>. El equipo de soporte ya fue avisado.</p>
+      <p class="muted small">{% if tiene_email %}Te vamos a responder por correo.{% else %}Si necesitamos algo más, nos vamos a comunicar con vos.{% endif %}
+        Podés cerrar esta ventana.</p>
+    {% else %}
+      <h1>Solicitar ayuda</h1>
+      <p class="muted">{{ cli.nombre }}</p>
+      {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+      <form method="post" action="/ayuda/{{ clave }}" class="form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="equipo" value="{{ equipo }}">
+        <input type="hidden" name="usuario_win" value="{{ usuario_win }}">
+        <div style="position:absolute;left:-9999px" aria-hidden="true"><label>No completar <input type="text" name="web" tabindex="-1" autocomplete="off"></label></div>
+        {% if equipo %}<p class="muted small">Se registra el equipo desde el que pedís ayuda: <strong>{{ equipo }}</strong>{% if usuario_win %} · {{ usuario_win }}{% endif %}.</p>{% endif %}
+        <label>Tu nombre
+          <input type="text" name="nombre" value="{{ valores.nombre or usuario_win or '' }}" maxlength="80" required autofocus>
+        </label>
+        <label>Tu correo <span class="muted small">(para responderte; opcional)</span>
+          <input type="email" name="email" value="{{ valores.email or '' }}" maxlength="120" autocomplete="email">
+        </label>
+        <label>¿Qué necesitás?
+          <input type="text" name="titulo" value="{{ valores.titulo or '' }}" maxlength="140" placeholder="Ej: no puedo imprimir" required>
+        </label>
+        <label>Contanos un poco más
+          <textarea name="contenido" rows="5" maxlength="4000" placeholder="Qué pasa, desde cuándo…">{{ valores.contenido or '' }}</textarea>
+        </label>
+        <label>Urgencia
+          <select name="prioridad">
+            <option value="2" {{ 'selected' if valores.prioridad == 2 }}>Baja</option>
+            <option value="3" {{ 'selected' if not valores.prioridad or valores.prioridad == 3 }}>Media</option>
+            <option value="4" {{ 'selected' if valores.prioridad == 4 }}>Alta</option>
+          </select>
+        </label>
+        <button class="btn btn-primary" type="submit">Enviar pedido</button>
+      </form>
+    {% endif %}
+    </div>
+  </main>
+</body>
+</html>

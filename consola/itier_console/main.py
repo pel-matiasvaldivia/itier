@@ -26,6 +26,7 @@ from .deps import AccesoConsola, AlcanceRedirigir, AccesoPortal, AuthRequired, C
 from .routes import agents as r_agents
 from .routes import activos as r_activos
 from .routes import audit as r_audit
+from .routes import ayuda as r_ayuda
 from .routes import canales as r_canales
 from .routes import clients as r_clients
 from .routes import curacion as r_curacion
@@ -121,6 +122,12 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AuthRequired)
     async def _auth_required(request: Request, _exc: AuthRequired):
+        # El enlace «Solicitar ayuda» del equipo cae acá sin sesión: se recuerda a dónde volver tras el login.
+        if request.method == "GET" and request.url.path.startswith("/portal"):
+            from .auth import destino_seguro
+            destino = destino_seguro(request.url.path + (f"?{request.url.query}" if request.url.query else ""))
+            if destino:
+                request.session["next"] = destino
         return RedirectResponse("/login", status_code=303)
 
     @app.exception_handler(CambioClaveRequerido)
@@ -158,6 +165,7 @@ def create_app() -> FastAPI:
     app.include_router(r_agents.router)
     app.include_router(r_discovery.router)
     app.include_router(r_enrolamiento.router)
+    app.include_router(r_ayuda.router)
     app.include_router(r_equipos.router)
     app.include_router(r_usuarios.router)
     app.include_router(r_manual.router)

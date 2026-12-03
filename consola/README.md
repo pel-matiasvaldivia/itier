@@ -257,6 +257,16 @@ cliente se crea su grupo `itier-<slug>` y el instalador de Windows instala el Me
 Alta del servidor: `deploy/vps/README.md` → «Soporte remoto: MeshCentral».
 
 
+## Ícono «Solicitar ayuda» en los equipos
+
+El instalador de Windows (`.cmd`/`.ps1`) deja un ícono junto al reloj (tarea programada **iTier-Ayuda**, al iniciar sesión cualquier usuario). Al tocarlo se abre el formulario de iTiers con el **equipo** (`%COMPUTERNAME%`) y el **usuario de Windows** ya cargados, y esos datos quedan escritos en el ticket.
+
+- **B · Sin usuario (empleados):** `https://<consola>/ayuda/<clave>`. La clave es **por cliente**, la lleva el instalador y se **rota** desde *Clientes → Instaladores* (el enlace viejo deja de funcionar y hay que volver a descargar el instalador). Solo permite **abrir un ticket** en la entidad de ese cliente: no lee nada. Defensas: CSRF, campo trampa anti-bots, límite de pedidos (6 cada 10 min por IP, 60 por hora por cliente) y urgencia máxima «alta». Con correo, las respuestas de soporte le llegan; sin correo, soporte lo contacta.
+- **A · Con usuario del portal (administradores):** menú «Mis pedidos» → `/portal/tickets`; `…/portal/tickets/nuevo?equipo=…&usuario=…` precarga el formulario. Si no hay sesión, el login **vuelve** al formulario (solo se aceptan rutas `/portal…`).
+- El equipo y el usuario que manda el enlace son una **pista** (se limpian y se anotan): la entidad sale siempre de la sesión (A) o de la clave (B).
+- Sin ícono: `-SinAyuda` en el `.ps1`. Para quitarlo de un equipo: `Unregister-ScheduledTask iTier-Ayuda -Confirm:$false` y borrar `%ProgramFiles%\iTier\iTier-Ayuda.*`.
+- ⚠ El script de bandeja (PowerShell + NotifyIcon) **no se probó en un Windows real**: probalo en 2–3 equipos antes del despliegue masivo. Más adelante puede reemplazarse por un `.exe` firmado.
+
 ## Rendimiento y diagnóstico de lentitud
 
 Cada pantalla consulta GLPI, Zabbix y MeshCentral. Para que no se sienta lenta:

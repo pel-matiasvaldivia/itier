@@ -341,7 +341,8 @@ def listar_equipos(conn: sqlite3.Connection, cid: int) -> list[dict]:
         "SELECT * FROM endpoint_reports WHERE client_id=? ORDER BY ts DESC LIMIT 500", (cid,))]
 
 
-def instalador_windows(cfg, cli: dict, formato: str = "cmd", url_reporte: str = "", rol: str = "equipo") -> str:
+def instalador_windows(cfg, cli: dict, formato: str = "cmd", url_reporte: str = "", rol: str = "equipo",
+                       url_ayuda: str = "", url_portal: str = "") -> str:
     """Instalador para equipos Windows del cliente.
 
     formato='cmd' → un .cmd de DOBLE CLIC: pide elevación (UAC) una vez y después
@@ -384,4 +385,6 @@ def instalador_windows(cfg, cli: dict, formato: str = "cmd", url_reporte: str = 
             .replace("@@GLPI_MSI@@", _seguro("URL del MSI de GLPI Agent", cfg.glpi_agent_msi_url))
             .replace("@@ZBX_MSI@@", _seguro("URL del MSI de Zabbix Agent", cfg.zbx_agent_msi_url))
             .replace("@@URL_REPORTE@@", _seguro("URL de reporte", url_reporte))
+            .replace("@@AYUDA_URL@@", _seguro("URL de ayuda", url_ayuda))
+            .replace("@@PORTAL_URL@@", _seguro("URL del portal", url_portal))
             .replace("@@PROXY_IP@@", _seguro("IP del equipo central", cli.get("enrolado_ip") or "" if rol == "equipo" else "127.0.0.1")))

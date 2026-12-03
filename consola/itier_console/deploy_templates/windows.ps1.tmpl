@@ -29,7 +29,9 @@ param(
   [string]$Rol = "@@ROL@@",
   [string]$ProxyHost = "@@PROXY_IP@@",
   [switch]$SinZabbix,
-  [switch]$SinGlpi
+  [switch]$SinGlpi,
+  # No instala el icono "Solicitar ayuda" junto al reloj.
+  [switch]$SinAyuda
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,6 +43,8 @@ $GlpiServer = "@@GLPI_SERVER@@"
 $GlpiMsi    = "@@GLPI_MSI@@"
 $ZbxMsi     = "@@ZBX_MSI@@"
 $ReportUrl  = "@@URL_REPORTE@@"
+$AyudaUrl   = "@@AYUDA_URL@@"
+$PortalUrl  = "@@PORTAL_URL@@"
 $MeshUrl    = '@@MESH_URL@@'
 $MeshHost   = "@@MESH_HOST@@"
 $CloudflaredUrl = "@@CLOUDFLARED_URL@@"
@@ -120,6 +124,62 @@ function Linea([string]$Que, [string]$Valor, [bool]$Bien) {
   Add-Content -Path $Log -Value ("  {0} {1}: {2}" -f $marca, $Que, $Valor)
 }
 
+# --- Icono "Solicitar ayuda" junto al reloj (bandeja del sistema) -------------
+# Un script de PowerShell con NotifyIcon, lanzado oculto (VBS) al iniciar sesion cualquier usuario.
+# Al tocar el icono abre el formulario de iTiers con el equipo y el usuario ya cargados.
+function Instalar-Ayuda {
+  $dir = Join-Path $env:ProgramFiles "iTier"
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $ps1 = Join-Path $dir "iTier-Ayuda.ps1"
+  $vbs = Join-Path $dir "iTier-Ayuda.vbs"
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like "*iTier-Ayuda.ps1*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  $tray = @'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$AyudaUrl  = "@@AYUDA_URL@@"
+$PortalUrl = "@@PORTAL_URL@@"
+$nuevo = $false
+$mutex = New-Object System.Threading.Mutex($true, "Local\iTierAyuda", [ref]$nuevo)
+if (-not $nuevo) { exit }
+function Abrir([string]$Base) {
+  $q = "equipo=" + [Uri]::EscapeDataString($env:COMPUTERNAME) + "&usuario=" + [Uri]::EscapeDataString($env:USERNAME)
+  $sep = "?"; if ($Base.Contains("?")) { $sep = "&" }
+  try { Start-Process ($Base + $sep + $q) } catch {}
+}
+$bmp = New-Object System.Drawing.Bitmap 32, 32
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.SmoothingMode = "AntiAlias"; $g.TextRenderingHint = "AntiAlias"
+$g.FillEllipse((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(79, 70, 229))), 1, 1, 30, 30)
+$fuente = New-Object System.Drawing.Font("Segoe UI", 20, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+$g.DrawString("?", $fuente, [System.Drawing.Brushes]::White, 9, 4)
+$g.Dispose()
+$icono = New-Object System.Windows.Forms.NotifyIcon
+$icono.Icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+$icono.Text = "iTiers - Solicitar ayuda"
+$menu = New-Object System.Windows.Forms.ContextMenuStrip
+$a = $menu.Items.Add("Solicitar ayuda"); $a.Font = New-Object System.Drawing.Font($a.Font, [System.Drawing.FontStyle]::Bold)
+$a.add_Click({ param($origen, $e) Abrir $AyudaUrl })
+$b = $menu.Items.Add("Mis pedidos (portal de iTiers)")
+$b.add_Click({ param($origen, $e) Abrir ($PortalUrl + "/portal/tickets") })
+$icono.ContextMenuStrip = $menu
+$icono.add_MouseClick({ param($origen, $e) if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Abrir $AyudaUrl } })
+$icono.Visible = $true
+[System.Windows.Forms.Application]::Run()
+$icono.Visible = $false; $icono.Dispose()
+'@
+  Set-Content -Path $ps1 -Value $tray -Encoding ASCII
+  # Lanzador VBS: arranca PowerShell sin dejar ni un instante una ventana abierta.
+  $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""' + $ps1 + '""'
+  Set-Content -Path $vbs -Encoding ASCII -Value ('CreateObject("WScript.Shell").Run "' + $cmd + '", 0, False')
+  $accion    = New-ScheduledTaskAction -Execute "wscript.exe" -Argument ('"' + $vbs + '"')
+  $disparo   = New-ScheduledTaskTrigger -AtLogOn
+  $quien     = New-ScheduledTaskPrincipal -GroupId "S-1-5-32-545" -RunLevel Limited
+  $ajustes   = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+  Register-ScheduledTask -TaskName "iTier-Ayuda" -Action $accion -Trigger $disparo -Principal $quien -Settings $ajustes -Force | Out-Null
+  Start-ScheduledTask -TaskName "iTier-Ayuda" -ErrorAction SilentlyContinue
+  Anotar "Icono Solicitar ayuda instalado"
+}
+
 $Detalle = ""
 try {
   Anotar "Inicio - cliente $Tenant - equipo $env:COMPUTERNAME"
@@ -151,6 +211,9 @@ try {
       "HOSTMETADATA=itier-$Tenant",
       "ENABLEPATH=1"
     )
+  }
+  if (-not $SinAyuda -and -not [string]::IsNullOrWhiteSpace($AyudaUrl)) {
+    try { Instalar-Ayuda } catch { Anotar ("Aviso: no se pudo instalar el icono de ayuda: " + $_.Exception.Message) }
   }
 } catch {
   $Detalle = $_.Exception.Message

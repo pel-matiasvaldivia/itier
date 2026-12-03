@@ -418,6 +418,72 @@ check("cliente: su ticket aparece en su lista", "No tengo internet" in pc.get("/
 # IDOR: no puede ver un ticket de OTRA entidad (demo 1042, entidad 2).
 check("cliente: bloqueado de tickets de otra entidad (IDOR)", pc.get("/portal/tickets/1042").url.path == "/portal/tickets")
 
+# ── «Solicitar ayuda» desde el ícono del equipo: A) portal con usuario, B) enlace público por cliente ─────────
+from itier_console.adapters import glpi as _glpi_demo  # noqa: E402
+from itier_console.services import ayuda as _ayuda  # noqa: E402
+
+_ayuda.reiniciar_limites()
+_pagA = pc.get("/portal/tickets/nuevo?equipo=pc-ceci&usuario=ceci").text
+check("ayuda A: el portal precarga el equipo y el usuario del equipo", 'name="equipo" value="PC-CECI"' in _pagA and 'value="ceci"' in _pagA)
+_pagA2 = pc.get("/portal/tickets/nuevo?equipo=%3Cscript%3E&usuario=x").text
+check("ayuda A: el equipo del enlace se limpia (sin HTML inyectado)", 'name="equipo" value="SCRIPT"' in _pagA2 and "&lt;script" not in _pagA2.split('name="equipo"')[1][:60])
+r = pc.post("/portal/tickets/nuevo", data={"titulo": "No imprime en Contaduria", "contenido": "desde la manana", "prioridad": "3",
+                                           "equipo": "PC-CECI", "usuario_win": "ceci", "csrf": csrf_de(_pagA)})
+check("ayuda A: el ticket guarda el equipo y el usuario", "Equipo: PC-CECI" in r.text and "Usuario de Windows: ceci" in r.text, r.text[-500:])
+
+# Login con retorno: el enlace del ícono sin sesión pasa por el login y vuelve al formulario con el equipo.
+_an = TestClient(app, follow_redirects=True)
+_r = _an.get("/portal/tickets/nuevo?equipo=PC-RETORNO&usuario=ana")
+check("ayuda A: sin sesión el enlace lleva al login", _r.url.path == "/login", _r.url.path)
+_r = _an.post("/login", data={"username": "cliente1", "password": "clave-nueva-portal", "csrf": csrf_de(_r.text)})
+_r = _an.post("/login/2fa", data={"code": pyotp.TOTP(csecret).now(), "csrf": csrf_de(_r.text)})
+check("ayuda A: tras el login vuelve al formulario con el equipo", _r.url.path == "/portal/tickets/nuevo" and "PC-RETORNO" in _r.text, _r.url.path)
+_an2 = TestClient(app, follow_redirects=False)
+_an2.get("/portal/tickets/nuevo?equipo=X")
+check("ayuda A: la redirección posterior al login solo acepta rutas del portal", __import__("itier_console.auth", fromlist=["x"]).destino_seguro("//evil.example") is None
+      and __import__("itier_console.auth", fromlist=["x"]).destino_seguro("/clientes") is None)
+
+# B) enlace público por cliente (el operador lo ve en Instaladores)
+_inst = c.get(INST).text
+_m = re.search(r"/ayuda/([A-Za-z0-9_-]+)</code>", _inst)
+check("ayuda B: Instaladores muestra el enlace sin usuario", bool(_m), _inst[-300:])
+_clave = _m.group(1) if _m else "x"
+_pub = TestClient(app, follow_redirects=True)
+_f = _pub.get(f"/ayuda/{_clave}?equipo=pc-ceci&usuario=ceci")
+check("ayuda B: el formulario público abre y precarga el equipo", _f.status_code == 200 and "PC-CECI" in _f.text and "Prueba SRL" in _f.text)
+check("ayuda B: una clave inventada da 404", _pub.get("/ayuda/inventada123").status_code == 404)
+_datos = {"nombre": "Ceci", "email": "ceci@cliente.example", "titulo": "No tengo internet", "contenido": "Desde hoy", "prioridad": "5",
+          "equipo": "PC-CECI", "usuario_win": "ceci", "web": ""}
+check("ayuda B: sin token CSRF no crea el ticket", _pub.post(f"/ayuda/{_clave}", data=_datos).status_code == 400)
+check("ayuda B: el campo trampa frena a los bots", _pub.post(f"/ayuda/{_clave}", data={**_datos, "web": "http://spam", "csrf": csrf_de(_f.text)}).status_code == 400)
+_antes = len(_glpi_demo._DEMO_TICKETS_EXTRA)
+_r = _pub.post(f"/ayuda/{_clave}", data={**_datos, "csrf": csrf_de(_f.text)})
+check("ayuda B: crea el ticket y lo confirma", _r.status_code == 200 and "Recibimos tu pedido" in _r.text and len(_glpi_demo._DEMO_TICKETS_EXTRA) == _antes + 1, _r.text[-300:])
+_t = list(_glpi_demo._DEMO_TICKETS_EXTRA.values())[-1]
+check("ayuda B: el ticket lleva solicitante, equipo y usuario", all(x in _t["content"] for x in ("Solicitante: Ceci <ceci@cliente.example>", "Equipo: PC-CECI", "Usuario de Windows: ceci")), _t["content"])
+check("ayuda B: la urgencia «muy alta» se limita a «alta»", _t["priority"] == 4, _t["priority"])
+check("ayuda B: la entidad es la del cliente (no sale del formulario)", str(_t["entities_id"]) != "" and _t["entities_id"] is not None)
+_ayuda.reiniciar_limites()
+_codes = []
+for _i in range(8):
+    _fx = _pub.get(f"/ayuda/{_clave}")
+    _codes.append(_pub.post(f"/ayuda/{_clave}", data={**_datos, "csrf": csrf_de(_fx.text)}).status_code)
+check("ayuda B: limita los pedidos seguidos desde una misma IP (429)", 429 in _codes and _codes[0] == 200, _codes)
+_ayuda.reiniciar_limites()
+
+# El instalador de Windows lleva el ícono de ayuda con la clave del cliente.
+_ps1 = c.get("/clientes/prueba-srl/instaladores/windows.ps1")
+check("ayuda: el instalador de Windows instala el ícono con el enlace del cliente",
+      _ps1.status_code == 200 and "Instalar-Ayuda" in _ps1.text and f"/ayuda/{_clave}" in _ps1.text and "NotifyIcon" in _ps1.text, _ps1.text[:200])
+check("ayuda: el instalador sigue siendo ASCII puro y sin marcas sin reemplazar", "@@" not in _ps1.text and _ps1.text.isascii())
+
+# Rotar la clave invalida el enlace viejo.
+_rot = c.post(INST + "/ayuda/rotar", data={"csrf": csrf_de(c.get(INST).text)})
+_inst2 = c.get(INST).text
+_m2 = re.search(r"/ayuda/([A-Za-z0-9_-]+)</code>", _inst2)
+check("ayuda B: rotar la clave cambia el enlace y el viejo deja de funcionar",
+      bool(_m2) and _m2.group(1) != _clave and _pub.get(f"/ayuda/{_clave}").status_code == 404 and _pub.get(f"/ayuda/{_m2.group(1)}").status_code == 200)
+
 # El operador NO entra al portal.
 check("operador: /portal lo manda a la consola", c.get("/portal").url.path == "/")
 

@@ -31,6 +31,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   let pages = { tablero: '/', clientes: '/clientes', ficha: '/clientes/diario-los-andes', equipos: '/equipos', tickets: '/tickets', activos: '/clientes/diario-los-andes/activos',
     canales: '/canales', usuarios: '/usuarios', personas: '/clientes/diario-los-andes/personas', horas: '/reportes/horas', bandeja: '/bandeja', manual: '/manual', auditoria: '/auditoria',
     ticket: '/tickets/1042', activo_nuevo: '/clientes/diario-los-andes/activos/nuevo', m365: '/m365/aplicacion', equipo: '/clientes/diario-los-andes/equipo', red: '/clientes/diario-los-andes/red', guardia: '/guardia' };
+  await pg.goto(base + '/clientes/diario-los-andes/instaladores'); await pg.waitForLoadState('networkidle');
+  const clave = await pg.evaluate(() => { const m = document.body.innerText.match(/\/ayuda\/([A-Za-z0-9_-]+)/); return m ? m[1] : ''; });
+  pages.instaladores = '/clientes/diario-los-andes/instaladores'; pages.ayuda = '/ayuda/' + clave + '?equipo=PC-CECI&usuario=ceci';
   if (ONLY) { const k = ONLY.split(','); pages = Object.fromEntries(Object.entries(pages).filter(([n]) => k.includes(n))); }
   for (const [name, p] of Object.entries(pages)) {
     await pg.goto(base + p); await pg.waitForLoadState('networkidle');

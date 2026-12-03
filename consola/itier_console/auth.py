@@ -24,8 +24,18 @@ from .services import rbac
 router = APIRouter()
 
 
+def destino_seguro(ruta: str | None) -> str | None:
+    """Solo rutas internas del portal (p. ej. el formulario de ayuda): evita redirecciones abiertas."""
+    if ruta and ruta.startswith("/portal") and "//" not in ruta and "\\" not in ruta and len(ruta) <= 400:
+        return ruta
+    return None
+
+
 def _finalizar_login(request: Request, user: sqlite3.Row) -> None:
+    siguiente = destino_seguro(request.session.get("next"))
     request.session.clear()
+    if siguiente:
+        request.session["next"] = siguiente
     request.session["uid"] = int(user["id"])
     request.session["user"] = user["username"]
     request.session["is_admin"] = bool(user["is_admin"])
@@ -38,6 +48,9 @@ def _finalizar_login(request: Request, user: sqlite3.Row) -> None:
 def _destino_post_login(request: Request) -> str:
     if request.session.get("must_change"):
         return "/cambiar-clave"
+    siguiente = destino_seguro(request.session.pop("next", None))
+    if siguiente and request.session.get("client_id"):
+        return siguiente
     return "/portal" if request.session.get("client_id") else "/"
 
 
@@ -74,7 +87,10 @@ def login_post(
 
     user = res.user
     # Estado intermedio: 1er factor ok, falta el 2º.
+    siguiente = destino_seguro(request.session.get("next"))
     request.session.clear()
+    if siguiente:
+        request.session["next"] = siguiente
     request.session["pending_uid"] = int(user["id"])
     request.session["pending_user"] = user["username"]
     if user["totp_secret"] and user["totp_confirmed"]:

@@ -118,6 +118,18 @@
         <code>itier-{{ cli.slug }}</code>) y autorregistro de Zabbix.</p>
     {% endif %}
   </div>
+  <div class="card">
+    <h2>Ícono «Solicitar ayuda» en el equipo</h2>
+    <p class="muted small">Los instaladores de Windows dejan un ícono junto al reloj. Con «Solicitar ayuda» la persona abre este formulario ya con su equipo cargado y se crea el ticket del cliente.</p>
+    <p class="small">Enlace sin usuario (empleados): <code>{{ ayuda_url }}</code></p>
+    <p class="small">Con usuario del portal (administradores): <code>{{ portal_url }}/portal/tickets/nuevo</code></p>
+    <form method="post" action="/clientes/{{ cli.slug }}/instaladores/ayuda/rotar" class="inline"
+          onsubmit="return confirm('Los equipos con el instalador actual dejarán de poder abrir tickets sin usuario hasta que se reinstale el ícono. ¿Rotar la clave?');">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="u-b" type="submit">Rotar clave del enlace sin usuario</button>
+    </form>
+    <p class="muted small">Si la clave se filtra, rotala: el enlace viejo deja de funcionar. Después volvé a descargar el instalador.</p>
+  </div>
   <details class="card">
     <summary><strong>Avanzado — monitoreo de infraestructura (Zabbix)</strong> <span class="muted small">solo si el cliente contrata monitoreo de servidores, redes o impresoras</span></summary>
     <p class="muted small">Zabbix necesita un puerto TCP dedicado (10051), por eso usa un appliance Linux en el cliente con un túnel propio. Los equipos de escritorio no lo necesitan: usan GLPI + Mesh.</p>

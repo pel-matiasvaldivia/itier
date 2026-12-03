@@ -5,6 +5,11 @@
   <div class="card narrow">
     <form method="post" action="/portal/tickets/nuevo" class="form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if equipo %}
+      <input type="hidden" name="equipo" value="{{ equipo }}">
+      <input type="hidden" name="usuario_win" value="{{ usuario_win }}">
+      <p class="muted small">Se registra el equipo desde el que pedís ayuda: <strong>{{ equipo }}</strong>{% if usuario_win %} · {{ usuario_win }}{% endif %}.</p>
+      {% endif %}
       <label>¿Qué necesitás? (asunto)
         <input type="text" name="titulo" placeholder="Ej: no anda la impresora de recepción" autofocus required>
       </label>

@@ -31,7 +31,7 @@ from .. import audit, security
 from ..deps import flash, get_db, render, require_permiso
 from ..adapters import glpi as glpi_mod, mesh as mesh_mod, zabbix as zbx_mod
 from ..deps import templates
-from ..services import ServiceError, correo, enrolamiento, mesh_cliente as mesh_propio, onboarding
+from ..services import ServiceError, ayuda as ayuda_svc, correo, enrolamiento, mesh_cliente as mesh_propio, onboarding
 
 router = APIRouter()
 
@@ -50,6 +50,10 @@ def _ip(request: Request) -> str:
 def _url_reporte_equipos(request: Request, conn: sqlite3.Connection, cli: dict, rol: str = "equipo") -> str:
     clave = enrolamiento.clave_central(conn, cli) if rol == "central" else enrolamiento.clave_reporte(conn, cli)
     return f"{_base_publica(request)}/equipos/{clave}/reporte"
+
+
+def _url_ayuda(request: Request, conn: sqlite3.Connection, cli: dict) -> str:
+    return f"{_base_publica(request)}/ayuda/{ayuda_svc.clave_ayuda(conn, cli)}"
 
 
 def _mesh_en_linea(cfg, cli: dict) -> tuple[dict, str]:
@@ -133,7 +137,22 @@ def pagina(request: Request, slug: str, user: dict = Depends(require_permiso("in
         hay_zbx=any((e.get('zbx_servicio') or 'omitido') not in ('omitido', 'desconocido', None) for e in equipos),
         tunel_ok=enrolamiento.tunel_configurado(cfg), glpi_url=cfg.public_glpi_url or '', tunel_host=cfg.zbx_tunnel_hostname, smtp=correo.configurado(cfg),
         enlace_equipos=enlace_equipos, mailto=mailto, equipos_dias=cfg.equipos_ttl_h // 24,
+        ayuda_url=_url_ayuda(request, conn, cli), portal_url=_base_publica(request),
     )
+
+
+@router.post("/clientes/{slug}/instaladores/ayuda/rotar")
+def rotar_ayuda(request: Request, slug: str, csrf: str = Form(""),
+                user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+    cli = _cliente(request, conn, slug)
+    if not cli:
+        return RedirectResponse("/clientes", status_code=303)
+    if not security.verificar_csrf(request.session, csrf):
+        flash(request, "Sesión expirada, reintentá.", "error")
+    else:
+        ayuda_svc.rotar_clave(conn, user["user"], cli)
+        flash(request, "Clave del enlace «Solicitar ayuda» rotada. Descargá de nuevo el instalador para los equipos.", "ok")
+    return RedirectResponse(f"/clientes/{slug}/instaladores", status_code=303)
 
 
 @router.post("/clientes/{slug}/instaladores/enlace-equipos")
@@ -244,7 +263,8 @@ def bajar_windows(request: Request, slug: str, ext: str, rol: str = "equipo",
             raise ServiceError("Rol de instalador desconocido.")
         script = enrolamiento.instalador_windows(
             request.app.state.cfg, cli, formato=ext, rol=rol,
-            url_reporte=_url_reporte_equipos(request, conn, cli, rol))
+            url_reporte=_url_reporte_equipos(request, conn, cli, rol), url_ayuda=_url_ayuda(request, conn, cli),
+            url_portal=_base_publica(request))
     except ServiceError as e:
         flash(request, e.mensaje, "error")
         return RedirectResponse(f"/clientes/{slug}/instaladores", status_code=303)
@@ -299,7 +319,8 @@ def descargar_instalador(request: Request, token: str, conn: sqlite3.Connection 
         return PlainTextResponse("Enlace invalido o vencido.\n", status_code=404, headers=_NO_CACHE)
     try:
         script = enrolamiento.instalador_windows(
-            request.app.state.cfg, cli, formato="cmd", url_reporte=_url_reporte_equipos(request, conn, cli))
+            request.app.state.cfg, cli, formato="cmd", url_reporte=_url_reporte_equipos(request, conn, cli),
+            url_ayuda=_url_ayuda(request, conn, cli), url_portal=_base_publica(request))
     except ServiceError:
         return PlainTextResponse("Enlace invalido o vencido.\n", status_code=404, headers=_NO_CACHE)
     return _descarga(script, f"itier-{cli['slug']}-instalar.cmd")

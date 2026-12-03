@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from .. import audit, security
 from ..adapters import AdapterError
 from ..deps import flash, get_db, render, require_cliente
-from ..services import activos as activos_svc, agents, canales as canales_svc, equipos as equipos_svc, notificaciones, onboarding
+from ..services import activos as activos_svc, agents, ayuda as ayuda_svc, canales as canales_svc, equipos as equipos_svc, notificaciones, onboarding
 from ..services import tickets as tickets_svc
 
 router = APIRouter(prefix="/portal")
@@ -79,11 +79,14 @@ def tickets(request: Request, user: dict = Depends(require_cliente), conn: sqlit
 
 
 @router.get("/tickets/nuevo", response_class=HTMLResponse)
-def nuevo_form(request: Request, user: dict = Depends(require_cliente), conn: sqlite3.Connection = Depends(get_db)):
+def nuevo_form(request: Request, equipo: str = "", usuario: str = "", user: dict = Depends(require_cliente),
+               conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(conn, user)
     if not cli:
         return render(request, "portal_sin_cliente.html")
-    return render(request, "portal_ticket_nuevo.html", cli=cli)
+    # «Solicitar ayuda» desde el ícono de la bandeja de Windows: llega con el equipo y el usuario del equipo.
+    return render(request, "portal_ticket_nuevo.html", cli=cli, equipo=ayuda_svc.limpiar_equipo(equipo),
+                  usuario_win=ayuda_svc.limpiar_usuario(usuario))
 
 
 @router.post("/tickets/nuevo")
@@ -92,6 +95,8 @@ def nuevo_post(
     titulo: str = Form(...),
     contenido: str = Form(""),
     prioridad: int = Form(3),
+    equipo: str = Form(""),
+    usuario_win: str = Form(""),
     csrf: str = Form(""),
     user: dict = Depends(require_cliente),
     conn: sqlite3.Connection = Depends(get_db),
@@ -99,6 +104,7 @@ def nuevo_post(
     cli = _cliente(conn, user)
     if not cli:
         return render(request, "portal_sin_cliente.html")
+    equipo, usuario_win = ayuda_svc.limpiar_equipo(equipo), ayuda_svc.limpiar_usuario(usuario_win)
     if not security.verificar_csrf(request.session, csrf):
         flash(request, "Sesión expirada, reintentá.", "error")
         return RedirectResponse("/portal/tickets/nuevo", status_code=303)
@@ -108,7 +114,9 @@ def nuevo_post(
         return RedirectResponse("/portal/tickets", status_code=303)
     try:
         # La entidad se FUERZA a la del cliente: nunca se toma del formulario.
-        tid = tickets_svc.crear(request.app.state.cfg, titulo.strip(), contenido.strip(), entity, int(prioridad))
+        detalle = ayuda_svc.armar_contenido(contenido, equipo, usuario_win, "portal (equipo del cliente)" if equipo else "portal",
+                                            nombre=user["user"]) if equipo else contenido.strip()
+        tid = tickets_svc.crear(request.app.state.cfg, titulo.strip(), detalle, entity, int(prioridad))
     except AdapterError as e:
         flash(request, f"No se pudo crear el ticket: {e.detalle}", "error")
         return RedirectResponse("/portal/tickets/nuevo", status_code=303)
@@ -120,7 +128,7 @@ def nuevo_post(
     push_svc.avisar(conn, request.app.state.cfg, f"🎫 Nuevo ticket · {cli['nombre']}", f"#{tid} {titulo.strip()} (portal)", f"/tickets/{tid}",
                     cliente_id=cli["id"], urgente=int(prioridad) >= 5, tag=f"ticket-{tid}")
     audit.registrar(conn, f"portal:{user['user']}", "portal.ticket.creado",
-                    {"cliente": cli["nombre"], "ticket_id": tid, "titulo": titulo.strip()})
+                    {"cliente": cli["nombre"], "ticket_id": tid, "titulo": titulo.strip(), "equipo": equipo or None})
     flash(request, f"Ticket #{tid} abierto. Te vamos avisando el avance.", "ok")
     return RedirectResponse(f"/portal/tickets/{tid}", status_code=303)
 
