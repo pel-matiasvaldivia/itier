@@ -267,6 +267,13 @@ El instalador de Windows (`.cmd`/`.ps1`) deja un ícono junto al reloj (tarea pr
 - Sin ícono: `-SinAyuda` en el `.ps1`. Para quitarlo de un equipo: `Unregister-ScheduledTask iTier-Ayuda -Confirm:$false` y borrar `%ProgramFiles%\iTier\iTier-Ayuda.*`.
 - ⚠ El script de bandeja (PowerShell + NotifyIcon) **no se probó en un Windows real**: probalo en 2–3 equipos antes del despliegue masivo. Más adelante puede reemplazarse por un `.exe` firmado.
 
+### Windows bloquea el agente de Mesh («Control de aplicaciones»)
+
+Si el instalador termina con «Una directiva de Control de aplicaciones bloqueó este archivo», el GLPI Agent quedó bien pero **Windows no dejó ejecutar `meshagent.exe`**: el agente que entrega MeshCentral está firmado con el certificado **autofirmado del propio servidor**, que ninguna política de seguridad reconoce. Pasa con **Smart App Control** (Windows 11 de fábrica) o con una política **WDAC/AppLocker** de la empresa. El instalador ahora sigue con el resto (Zabbix, ícono de ayuda) y lo informa al final.
+
+- **Equipo de prueba:** *Seguridad de Windows → Control de aplicaciones y navegador → Smart App Control* → *Desactivado* (no se puede volver a activar sin reinstalar Windows). Con WDAC/AppLocker, permitir `meshagent.exe` por hash o editor.
+- **Solución real:** firmar el agente con un certificado de firma de código reconocido (el mismo que firmaría el instalador). MeshCentral lo permite: ver su documentación de *code signing* (`settings.externalsignjob` ejecuta un script de firma sobre cada agente generado). Con eso desaparece el bloqueo en equipos con Smart App Control y ya no hay que tocar políticas.
+
 ## Rendimiento y diagnóstico de lentitud
 
 Cada pantalla consulta GLPI, Zabbix y MeshCentral. Para que no se sienta lenta:

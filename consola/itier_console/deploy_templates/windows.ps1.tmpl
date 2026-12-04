@@ -181,6 +181,7 @@ $icono.Visible = $false; $icono.Dispose()
 }
 
 $Detalle = ""
+$MeshFallo = ""
 try {
   Anotar "Inicio - cliente $Tenant - equipo $env:COMPUTERNAME"
 
@@ -195,12 +196,21 @@ try {
   }
 
   if (-not $SinMesh -and -not [string]::IsNullOrWhiteSpace($MeshUrl)) {
-    $meshExe = Join-Path $Tmp "meshagent.exe"
-    Anotar "Descargando Mesh Agent"
-    Invoke-WebRequest -Uri $MeshUrl -OutFile $meshExe -UseBasicParsing
-    Anotar "Instalando Mesh Agent"
-    $pm = Start-Process -FilePath $meshExe -ArgumentList "-fullinstall" -Wait -PassThru
-    if ($pm.ExitCode -ne 0) { throw "La instalacion de Mesh Agent fallo (codigo $($pm.ExitCode))." }
+    # Un fallo de Mesh no corta el resto (Zabbix, icono de ayuda): se anota y se informa al final.
+    try {
+      $meshExe = Join-Path $Tmp "meshagent.exe"
+      Anotar "Descargando Mesh Agent"
+      Invoke-WebRequest -Uri $MeshUrl -OutFile $meshExe -UseBasicParsing
+      Anotar "Instalando Mesh Agent"
+      $pm = Start-Process -FilePath $meshExe -ArgumentList "-fullinstall" -Wait -PassThru
+      if ($pm.ExitCode -ne 0) { throw "La instalacion de Mesh Agent fallo (codigo $($pm.ExitCode))." }
+    } catch {
+      $MeshFallo = $_.Exception.Message
+      if ($MeshFallo -match "aplicaciones|Application Control|App Control|Smart App|AppLocker|Device Guard|bloque") {
+        $MeshFallo += " | Windows bloqueo el agente de Mesh porque no esta firmado por una entidad confiable (Smart App Control o una politica WDAC/AppLocker). Su proveedor de soporte le indicara como permitirlo."
+      }
+      Anotar ("ERROR Mesh: " + $MeshFallo)
+    }
   }
 
   if (-not $SinZabbix -and -not [string]::IsNullOrWhiteSpace($ProxyHost)) {
@@ -212,14 +222,17 @@ try {
       "ENABLEPATH=1"
     )
   }
-  if (-not $SinAyuda -and -not [string]::IsNullOrWhiteSpace($AyudaUrl)) {
-    try { Instalar-Ayuda } catch { Anotar ("Aviso: no se pudo instalar el icono de ayuda: " + $_.Exception.Message) }
-  }
 } catch {
   $Detalle = $_.Exception.Message
   Anotar ("ERROR: " + $Detalle)
 } finally {
   Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
+}
+if ($MeshFallo -and -not $Detalle) { $Detalle = $MeshFallo }
+
+# El icono "Solicitar ayuda" no depende de que el resto haya salido bien.
+if (-not $SinAyuda -and -not [string]::IsNullOrWhiteSpace($AyudaUrl)) {
+  try { Instalar-Ayuda } catch { Anotar ("Aviso: no se pudo instalar el icono de ayuda: " + $_.Exception.Message) }
 }
 
 # --- Rol central: tunel a Zabbix (cloudflared) + acceso desde la LAN ---------
