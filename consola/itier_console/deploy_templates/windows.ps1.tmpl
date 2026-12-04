@@ -124,6 +124,14 @@ function Linea([string]$Que, [string]$Valor, [bool]$Bien) {
   Add-Content -Path $Log -Value ("  {0} {1}: {2}" -f $marca, $Que, $Valor)
 }
 
+# --- Smart App Control (Windows 11): si esta activo, bloquea el agente de Mesh (no esta firmado por una CA reconocida) ---
+function Estado-SAC {
+  try {
+    $v = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -Name VerifiedAndReputablePolicyState -ErrorAction Stop).VerifiedAndReputablePolicyState
+    switch ($v) { 0 { "apagado" } 1 { "activo" } 2 { "evaluacion" } default { "desconocido" } }
+  } catch { "no_disponible" }
+}
+
 # --- Icono "Solicitar ayuda" junto al reloj (bandeja del sistema) -------------
 # Un script de PowerShell con NotifyIcon, lanzado oculto (VBS) al iniciar sesion cualquier usuario.
 # Al tocar el icono abre el formulario de iTiers con el equipo y el usuario ya cargados.
@@ -199,6 +207,8 @@ try {
     # Un fallo de Mesh no corta el resto (Zabbix, icono de ayuda): se anota y se informa al final.
     try {
       $meshExe = Join-Path $Tmp "meshagent.exe"
+      $sac = Estado-SAC
+      Anotar ("Smart App Control: " + $sac)
       Anotar "Descargando Mesh Agent"
       Invoke-WebRequest -Uri $MeshUrl -OutFile $meshExe -UseBasicParsing
       Anotar "Instalando Mesh Agent"
@@ -207,7 +217,7 @@ try {
     } catch {
       $MeshFallo = $_.Exception.Message
       if ($MeshFallo -match "aplicaciones|Application Control|App Control|Smart App|AppLocker|Device Guard|bloque") {
-        $MeshFallo += " | Windows bloqueo el agente de Mesh porque no esta firmado por una entidad confiable (Smart App Control o una politica WDAC/AppLocker). Su proveedor de soporte le indicara como permitirlo."
+        $MeshFallo += " | Windows bloqueo el agente de Mesh porque no esta firmado por una entidad confiable (Smart App Control: $sac, o una politica WDAC/AppLocker). Su proveedor de soporte le indicara como permitirlo."
       }
       Anotar ("ERROR Mesh: " + $MeshFallo)
     }

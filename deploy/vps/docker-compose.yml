@@ -158,6 +158,7 @@ services:
       MESH_TLS_OFFLOAD: ${MESH_TLS_OFFLOAD:-172.16.0.0/12,127.0.0.1}
       # WebRTC (conexión directa navegador↔agente, menos demora en escritorio/terminal). false = todo por el servidor.
       MESH_WEBRTC: ${MESH_WEBRTC:-true}
+      MESH_EXTERNAL_SIGNJOB: ${MESH_EXTERNAL_SIGNJOB:-}
       # Orígenes que pueden embeber Mesh en un iframe: la consola (conexión remota dentro del panel).
       MESH_FRAME_ORIGINS: ${MESH_FRAME_ORIGINS:-${ITIER_CONSOLE_PUBLIC_URL:-}}
       TZ: ${TZ:-America/Argentina/Buenos_Aires}

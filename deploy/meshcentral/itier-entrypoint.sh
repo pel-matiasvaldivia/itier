@@ -42,6 +42,21 @@ done
 FRAME_LINE=""
 [ -n "$FRAME_JSON" ] && FRAME_LINE="\"allowedFramingOrigins\": [$FRAME_JSON],"
 
+# Firma de los agentes de Windows. Sin esto Mesh los firma con un certificado autofirmado de su propio servidor y Windows 11
+# con Smart App Control (o WDAC/AppLocker) los BLOQUEA. Dos caminos (ver deploy/vps/README.md → "Agente de Mesh firmado"):
+#   1) Certificado exportable: copiar cert + clave + cadena en un solo PEM a meshcentral-data/agentsigningcert.pem (sin config).
+#   2) Firma en la nube / token (el caso normal desde 2023): MESH_EXTERNAL_SIGNJOB=/ruta/al/script dentro del contenedor.
+#      Mesh lo ejecuta con la ruta del .exe ya generado como único argumento y el script lo firma en el lugar.
+SIGN_LINE=""
+SIGNJOB="${MESH_EXTERNAL_SIGNJOB:-}"
+if [ -n "$SIGNJOB" ]; then
+  if ! [[ "$SIGNJOB" =~ ^/[A-Za-z0-9_./-]+$ ]] || [ ! -x "$SIGNJOB" ]; then
+    echo "[iTiers] ERROR: MESH_EXTERNAL_SIGNJOB debe ser la ruta absoluta de un script ejecutable ('$SIGNJOB')" >&2
+    exit 1
+  fi
+  SIGN_LINE="\"externalSignJob\": \"$SIGNJOB\","
+fi
+
 mkdir -p "$(dirname "$CONFIG_FILE")"
 cat > "$CONFIG_FILE" <<JSON
 {
@@ -58,6 +73,7 @@ cat > "$CONFIG_FILE" <<JSON
     "AllowFraming": false,
     "WebRTC": $WEBRTC,
     $FRAME_LINE
+    $SIGN_LINE
     "plugins": { "enabled": false }
   },
   "domains": {

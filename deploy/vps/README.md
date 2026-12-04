@@ -484,3 +484,28 @@ docker compose up -d && (cd ../../landing && docker compose up -d)
 Luego repetí la instalación inicial (GLPI, Zabbix, tokens, usuario de servicio de Mesh, claves VAPID propias),
 poné `MESH_NEW_ACCOUNTS=false` tras crear tu admin de Mesh, y los agentes nuevos se instalan contra `mesh.itiers.io`.
 Los agentes del stack viejo siguen en `pymesenlinea.com.ar`. Cada hostname es un `CNAME` proxied al túnel.
+
+
+## Agente de Mesh firmado (evita el bloqueo de Windows 11)
+
+**Síntoma:** el instalador de Windows termina con «Una directiva de Control de aplicaciones bloqueó este archivo» y Mesh queda sin instalar. **Causa:** MeshCentral firma los agentes con un certificado **autofirmado de su propio servidor**; Windows 11 con *Smart App Control* (o una política WDAC/AppLocker) bloquea todo lo que no esté firmado por una autoridad reconocida. Es lo esperable en equipos nuevos con Windows 11 Pro recién instalado.
+
+**Verificar el estado en un equipo:** `reg query HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy /v VerifiedAndReputablePolicyState` → `0` apagado · `1` activo (bloquea) · `2` evaluación. El instalador lo anota en `C:\ProgramData\iTier\instalador.log`.
+
+**Solución de fondo: un certificado de firma de código real** (el mismo sirve para firmar después el instalador `.exe`):
+
+1. **Conseguir el certificado.** Desde 2023 la clave privada debe vivir en un token de hardware o en un servicio de firma en la nube, y no se puede exportar a un archivo. Opciones (confirmar precios y requisitos con cada proveedor):
+   - OV de una CA conocida (SSL.com, Sectigo, DigiCert, Certum…) más firma en la nube (por ejemplo eSigner de SSL.com o KeyLocker de DigiCert) o un token USB enviado a la Argentina.
+   - Azure Artifact Signing (la firma de Microsoft, la más barata): verificar si acepta organizaciones argentinas; hasta donde sé está limitada a algunos países.
+   - La validación de la organización lleva días y pide documentación de la empresa.
+2. **Conectar el certificado con Mesh.** Mesh primero firma con el suyo y después ejecuta, sobre cada agente ya generado, el script de `settings.externalSignJob` pasándole la ruta del `.exe` como único argumento. Ese script debe **reemplazar la firma en el lugar** con la herramienta del proveedor (por ejemplo `jsign` u `osslsigncode` con la firma en la nube) y devolver código 0.
+   ```
+   # .env
+   MESH_EXTERNAL_SIGNJOB=/opt/meshcentral/meshcentral-data/firmar-agente.sh
+   # y poner el script (ejecutable, chmod +x) en el volumen de datos de Mesh; las credenciales del proveedor, solo en variables del contenedor
+   ```
+   Si el proveedor entrega un certificado **exportable** (raro hoy), alcanza con copiar cert + clave + cadena en un solo PEM a `meshcentral-data/agentsigningcert.pem`, sin script.
+3. **Regenerar y probar.** Reiniciar Mesh (regenera los agentes) y verificar en un Windows de prueba con *Smart App Control* activo que `meshagent.exe` ya no se bloquea (propiedades → *Firmas digitales*).
+4. **Alcance:** la firma cubre el agente de Mesh. El GLPI Agent y el Zabbix Agent ya vienen firmados por sus proyectos.
+
+**Mientras tanto**, en un equipo de prueba: *Seguridad de Windows → Control de aplicaciones y navegador → Smart App Control → Desactivado* (no se puede volver a activar sin reinstalar). En equipos de clientes con WDAC/AppLocker hay que permitir `meshagent.exe` por hash o editor.
