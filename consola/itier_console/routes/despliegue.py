@@ -35,7 +35,7 @@ def formulario(request: Request, slug: str, user: dict = Depends(require_permiso
     if not cli:
         flash(request, "Cliente no encontrado.", "error")
         return RedirectResponse("/clientes", status_code=303)
-    return render(request, "despliegue.html", cli=cli, o=despliegue_svc.Opciones(), idiomas=despliegue_svc.IDIOMAS_UI,
+    return render(request, "despliegue.html", cli=cli, o=despliegue_svc.Opciones(), idiomas=despliegue_svc.IDIOMAS_UI, modos=despliegue_svc.MODOS,
                   min_clave=despliegue_svc.MIN_CLAVE, error="", dias=14, equipos=100,
                   itiers_ok=enrolamiento.glpi_publica_ok(request.app.state.cfg))
 
@@ -44,7 +44,7 @@ def formulario(request: Request, slug: str, user: dict = Depends(require_permiso
 def generar(request: Request, slug: str, iso: str = Form(""), imagen: str = Form(""), idioma_ui: str = Form("es-ES"),
             usuario: str = Form(""), clave: str = Form(""), prefijo: str = Form(""), clave_windows: str = Form(""),
             saltar_requisitos: str = Form(""), instalar_itiers: str = Form(""), confirma_borrado: str = Form(""),
-            dias: int = Form(14), equipos: int = Form(100), csrf: str = Form(""),
+            dias: int = Form(14), equipos: int = Form(100), modo: str = Form("usb"), csrf: str = Form(""),
             user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
     cli = onboarding.obtener_cliente_por_slug(conn, slug)
     if not cli:
@@ -53,12 +53,12 @@ def generar(request: Request, slug: str, iso: str = Form(""), imagen: str = Form
     cfg = request.app.state.cfg
     o = despliegue_svc.Opciones(iso=iso, imagen=imagen, idioma_ui=idioma_ui, usuario=usuario, clave=clave, prefijo=prefijo,
                                 clave_windows=clave_windows, saltar_requisitos=bool(saltar_requisitos),
-                                instalar_itiers=bool(instalar_itiers), confirma_borrado=bool(confirma_borrado))
+                                instalar_itiers=bool(instalar_itiers), confirma_borrado=bool(confirma_borrado), modo=modo)
     dias, equipos = min(max(int(dias), 1), 60), min(max(int(equipos), 1), 1000)
 
     def volver(error: str):
         o.clave = ""   # la clave nunca vuelve a la pantalla
-        return render(request, "despliegue.html", cli=cli, o=o, idiomas=despliegue_svc.IDIOMAS_UI, min_clave=despliegue_svc.MIN_CLAVE,
+        return render(request, "despliegue.html", cli=cli, o=o, idiomas=despliegue_svc.IDIOMAS_UI, modos=despliegue_svc.MODOS, min_clave=despliegue_svc.MIN_CLAVE,
                       error=error, dias=dias, equipos=equipos, itiers_ok=enrolamiento.glpi_publica_ok(cfg), status_code=400)
 
     if not security.verificar_csrf(request.session, csrf):
@@ -76,7 +76,7 @@ def generar(request: Request, slug: str, iso: str = Form(""), imagen: str = Form
     # La clave NO se registra: solo qué se generó.
     audit.registrar(conn, user["user"], "despliegue.paquete.generado", {
         "cliente": cli["nombre"], "iso": o.iso, "imagen": o.imagen, "usuario_local": o.usuario, "prefijo": o.prefijo or None,
-        "itiers": o.instalar_itiers, "saltar_requisitos": o.saltar_requisitos, "clave_windows": bool(o.clave_windows),
+        "modo": o.modo, "itiers": o.instalar_itiers, "saltar_requisitos": o.saltar_requisitos, "clave_windows": bool(o.clave_windows),
         "enlace_dias": dias if o.instalar_itiers else None, "enlace_usos": equipos if o.instalar_itiers else None})
     return Response(contenido, media_type="application/zip",
-                    headers={**_NO_CACHE, "Content-Disposition": f'attachment; filename="itier-{cli["slug"]}-ventoy.zip"'})
+                    headers={**_NO_CACHE, "Content-Disposition": f'attachment; filename="itier-{cli["slug"]}-{"pxe" if o.modo == "red" else "ventoy"}.zip"'})

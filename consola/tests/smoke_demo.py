@@ -532,6 +532,18 @@ _r2 = c.post(_DEP, data={**{k: v for k, v in _form.items() if k != "instalar_iti
 _xml2 = _zip.ZipFile(_io.BytesIO(_r2.content)).read("ventoy/script/itier-prueba-srl-win11.xml")
 check("despliegue: sin agentes ni prefijo no baja nada ni renombra", b"descargar" not in _xml2 and b"Rename-Computer" not in _xml2 and b"shutdown" not in _xml2)
 
+# Despliegue por la red (PXE con iVentoy): la misma plantilla desatendida, sin ventoy.json
+_rr = c.post(_DEP, data={**_form, "modo": "red", "equipos": "5", "csrf": csrf_de(_pag.text)})
+_zr = _zip.ZipFile(_io.BytesIO(_rr.content)) if _rr.status_code == 200 else None
+check("despliegue red: ZIP con la plantilla para iVentoy y la guía (sin ventoy.json)",
+      _zr is not None and sorted(_zr.namelist()) == ["LEEME.txt", "iventoy/itier-prueba-srl-win11.xml"] and "pxe.zip" in _rr.headers.get("content-disposition", ""),
+      None if _zr is None else _zr.namelist())
+_gr = _zr.read("LEEME.txt").decode() if _zr else ""
+check("despliegue red: la guía avisa de la licencia, del DHCP y de que borra el disco", "NO permite uso comercial" in _gr and "ProxyNet" in _gr and "DISCO 0" in _gr)
+check("despliegue red: el XML es válido", _ET.fromstring(_zr.read("iventoy/itier-prueba-srl-win11.xml")) is not None if _zr else False)
+check("despliegue: un modo desconocido se rechaza", c.post(_DEP, data={**_form, "modo": "otro", "csrf": csrf_de(_pag.text)}).status_code == 400)
+check("despliegue: el formulario ofrece pendrive y red", "Por la red" in _pag.text and "Pendrive con Ventoy" in _pag.text)
+
 # El operador NO entra al portal.
 check("operador: /portal lo manda a la consola", c.get("/portal").url.path == "/")
 

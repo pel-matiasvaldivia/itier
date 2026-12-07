@@ -29,6 +29,7 @@ _RE_PREFIJO = re.compile(r"^[A-Za-z0-9-]{0,8}$")
 _RE_CLAVE_WIN = re.compile(r"^[A-Z0-9]{5}(-[A-Z0-9]{5}){4}$")
 _RESERVADOS = {"administrator", "administrador", "guest", "invitado", "system", "defaultaccount", "wdagutilityaccount"}
 
+MODOS = {"usb": "Pendrive con Ventoy", "red": "Por la red (servidor PXE local con iVentoy)"}
 IDIOMAS_UI = {"es-ES": "Español (España)", "es-MX": "Español (México)", "en-US": "Inglés (Estados Unidos)"}
 MIN_CLAVE = 12
 
@@ -45,6 +46,7 @@ class Opciones:
     saltar_requisitos: bool = False
     instalar_itiers: bool = True
     confirma_borrado: bool = False
+    modo: str = "usb"        # usb = pendrive con Ventoy · red = servidor PXE local (iVentoy)
 
 
 def validar(o: Opciones) -> Opciones:
@@ -54,6 +56,8 @@ def validar(o: Opciones) -> Opciones:
     o.usuario = (o.usuario or "").strip()
     o.prefijo = (o.prefijo or "").strip().upper()
     o.clave_windows = (o.clave_windows or "").strip().upper()
+    if o.modo not in MODOS:
+        raise ServiceError("Modo de despliegue desconocido.")
     if not o.confirma_borrado:
         raise ServiceError("Confirmá que entendés que la instalación borra el disco 0 del equipo.")
     if not _RE_ISO.match(o.iso):
@@ -277,12 +281,67 @@ Esta plantilla no se probó en equipos reales de ustedes: las opciones de Ventoy
 """
 
 
+def leeme_red(o: Opciones, cli_nombre: str, slug: str, con_itiers: bool, vence: str) -> str:
+    return f"""DESPLIEGUE DESATENDIDO POR LA RED (PXE con iVentoy) — {cli_nombre}
+Generado por la consola de iTiers. LEER ANTES DE USAR.
+
+⚠ ADVERTENCIAS
+  * Cada equipo que arranque por la red y elija esta plantilla PIERDE EL DISCO 0 sin preguntar. Un servidor PXE
+    abierto en una red con equipos en producción es un riesgo: dejá el arranque por red apagado en la BIOS de los equipos
+    que NO se van a reinstalar, y apagá el servicio PXE cuando termines la tanda.
+  * {nombre_plantilla(slug)} contiene la clave temporal del administrador local ({o.usuario}) en texto claro. Guardalo solo
+    en el servidor de despliegue y borralo al terminar. La clave se obliga a cambiar en el primer inicio de sesión.
+  * La licencia de Windows es del cliente: esta herramienta no la crea ni la elude.
+  * LICENCIA DE iVENTOY: la edición gratuita NO permite uso comercial (y limita la cantidad de equipos). Un proveedor de TI
+    necesita la edición Pro. Confirmá las condiciones vigentes en iventoy.com antes de usarlo con un cliente.
+
+QUÉ HACE FALTA EN LA RED DEL CLIENTE
+  * Un equipo o máquina virtual que quede ENCENDIDO en la misma red (mismo segmento) que los equipos a instalar, con IP fija:
+    Windows o Linux x86_64, con unos 8 GB de espacio libre por cada ISO. Si es Linux con Docker, el contenedor debe usar
+    la red del equipo (network_mode: host); un PXE detrás de NAT no funciona.
+  * iVentoy instalado en ese equipo (descarga desde iventoy.com). Abrí su panel web y elegí cómo conviven con el DHCP:
+      - Si el router/servidor del cliente ya entrega IPs y NO se puede tocar: modo «Proxy» o «ProxyNet» (iVentoy solo agrega
+        el arranque por red, el DHCP existente sigue entregando las IPs).
+      - Si querés que iVentoy entregue las IPs: modo servidor DHCP propio (apagá el otro: dos DHCP en una red la rompen).
+  * El firewall del equipo debe dejar pasar los puertos de iVentoy (DHCP/proxyDHCP, TFTP, HTTP y el panel). Los puertos exactos
+    están en la documentación de iVentoy de la versión que instales.
+  * Los equipos a instalar: arranque por red (PXE) habilitado en la BIOS/UEFI.
+
+CÓMO USARLO
+  1. Copiá la ISO oficial de Windows (nombre sugerido: {o.iso}) a la carpeta de ISOs de iVentoy.
+  2. En el panel de iVentoy, en la sección de instalación automática (Auto Install), agregá como plantilla el archivo
+     iventoy/{nombre_plantilla(slug)} de este paquete y asociala a esa ISO. (Los nombres exactos de los menús cambian
+     con la versión: guiate por la documentación de iVentoy.)
+  3. Arrancá un equipo por la red, elegí la ISO y la plantilla automática. Instala, crea la cuenta local
+     «{o.usuario}», {'instala los agentes de iTiers (inventario, soporte remoto), ' if con_itiers else ''}{'ajusta el nombre y ' if o.prefijo else ''}reinicia solo.
+
+QUÉ HACE LA PLANTILLA
+  * Idioma {IDIOMAS_UI[o.idioma_ui]}, teclado/región y zona horaria de Argentina. Edición: «{o.imagen}».
+  * UEFI/GPT: EFI 260 MB, MSR 16 MB y el resto para Windows (C:). Solo para equipos UEFI.
+  * Cuenta local «{o.usuario}», sin cuenta Microsoft ni pantallas de privacidad.
+  * Nombre del equipo: {'«' + o.prefijo + '-<serie>»' if o.prefijo else 'automático'}.
+  * {'Se saltean los requisitos de Windows 11 (TPM, Secure Boot, RAM, CPU).' if o.saltar_requisitos else 'Se respetan los requisitos de hardware de Windows 11.'}
+{'  * Los agentes de iTiers se bajan de un enlace que vence el ' + vence + ' y tiene tope de usos; los equipos necesitan salida a internet al primer inicio.' if con_itiers else '  * No instala los agentes de iTiers.'}
+
+ALTERNATIVA SIN LICENCIA DE iVENTOY
+  Un servidor PXE propio con herramientas libres (dnsmasq + iPXE + WinPE) también es posible, pero hay que armarlo y mantenerlo:
+  los controladores de red dentro de WinPE son el punto más frágil. Consultá con iTiers.
+
+PROBALO PRIMERO en una máquina virtual con red puente. Esta plantilla no se probó en equipos reales de ustedes.
+"""
+
+
 def paquete_zip(o: Opciones, cli: dict, url_instalador: str = "", vence: str = "") -> bytes:
-    """El ZIP descargable con la carpeta ventoy/ y el LEEME."""
+    """El ZIP descargable: para pendrive, la carpeta ventoy/; por la red, la plantilla para iVentoy."""
     validar(o)
     slug = cli["slug"]
     con_itiers = bool(o.instalar_itiers and url_instalador)
     buf = io.BytesIO()
+    if o.modo == "red":
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(f"iventoy/{nombre_plantilla(slug)}", autounattend(o, url_instalador if con_itiers else ""))
+            z.writestr("LEEME.txt", leeme_red(o, cli["nombre"], slug, con_itiers, vence))
+        return buf.getvalue()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("ventoy/ventoy.json", ventoy_json(o, slug))
         z.writestr(f"ventoy/script/{nombre_plantilla(slug)}", autounattend(o, url_instalador if con_itiers else ""))

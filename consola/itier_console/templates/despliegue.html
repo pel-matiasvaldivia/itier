@@ -26,6 +26,11 @@
     <h2>Paquete para {{ cli.nombre }}</h2>
     <form method="post" action="/clientes/{{ cli.slug }}/despliegue" class="form" autocomplete="off">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      <fieldset style="border:0;padding:0;margin:0 0 .75rem">
+        <legend><strong>¿Cómo se instala?</strong></legend>
+        {% for k, v in modos.items() %}<p style="margin:.25rem 0"><label><input type="radio" name="modo" value="{{ k }}" {{ 'checked' if o.modo == k }}> {{ v }}</label></p>{% endfor %}
+        <p class="muted small">Por la red hace falta un servidor PXE <strong>encendido en la red del cliente</strong> (iVentoy, con licencia Pro para uso comercial) donde se copian las ISO. El paquete trae la plantilla desatendida y la guía.</p>
+      </fieldset>
       <div class="d-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
         <label>Nombre del archivo ISO <span class="muted small">(copiado a la carpeta ISO del pendrive)</span>
           <input type="text" name="iso" value="{{ o.iso }}" maxlength="84" required>
