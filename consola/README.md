@@ -274,6 +274,16 @@ Si el instalador termina con «Una directiva de Control de aplicaciones bloqueó
 - **Equipo de prueba:** *Seguridad de Windows → Control de aplicaciones y navegador → Smart App Control* → *Desactivado* (no se puede volver a activar sin reinstalar Windows). Con WDAC/AppLocker, permitir `meshagent.exe` por hash o editor.
 - **Solución real:** firmar el agente con un certificado de firma de código reconocido (el mismo que firmaría el instalador). MeshCentral lo permite: ver su documentación de *code signing* (`settings.externalsignjob` ejecuta un script de firma sobre cada agente generado). Con eso desaparece el bloqueo en equipos con Smart App Control y ya no hay que tocar políticas.
 
+## Despliegue desatendido de Windows (Ventoy)
+
+*Clientes → Instaladores → «Despliegue de Windows (Ventoy)»* (`/clientes/<cliente>/despliegue`) arma, por cliente, el paquete para un pendrive con **Ventoy**: instalación de Windows 11 sin intervención con los agentes de iTiers ya puestos.
+
+- **Qué descarga:** un ZIP con `ventoy/ventoy.json` (enlaza la ISO con la plantilla), `ventoy/script/itier-<cliente>-win11.xml` (autounattend) y un `LEEME.txt`. La **ISO oficial** la trae el técnico (la licencia es del cliente) y se copia a `ISO/` con el nombre indicado.
+- **Qué hace la plantilla:** idioma y región de Argentina, UEFI/GPT (EFI 260 MB + MSR + C:), **borra el disco 0**, crea un administrador local con clave temporal (se obliga a cambiarla), sin pantallas de cuenta Microsoft, nombre `PREFIJO-serie` opcional, saltea requisitos de Windows 11 solo si se pide, y al primer inicio de sesión baja e instala los agentes de iTiers (inventario + soporte remoto + ícono de ayuda) y reinicia.
+- **Agentes:** se bajan de `/descargar/<token>/instalador.ps1`, un enlace de tipo «equipos» que **vence** (1–60 días) y tiene **tope de usos** (1–1000 equipos). Cada equipo instalado consume un uso.
+- **Seguridad:** la clave temporal va en **texto claro** dentro del XML (lo exige Windows) y **no se guarda ni se audita**; el LEEME avisa que se guarde el pendrive y se borre el archivo al terminar. Auditoría: `despliegue.paquete.generado` con las opciones (sin la clave).
+- ⚠ **No se probó en equipos reales:** probalo en una máquina virtual antes de usarlo. Cosas a validar: que Ventoy ofrezca «Boot with auto installation template», que el nombre de la edición coincida con la imagen de tu ISO, que pida o no la clave de producto, y que `VTOY_WIN11_BYPASS_CHECK` lo respete tu versión de Ventoy. Con **Smart App Control** activo, el agente de Mesh se bloquea hasta firmarlo (ver *Agente de Mesh firmado* en `deploy/vps/README.md`).
+
 ## Rendimiento y diagnóstico de lentitud
 
 Cada pantalla consulta GLPI, Zabbix y MeshCentral. Para que no se sienta lenta:

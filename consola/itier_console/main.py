@@ -31,6 +31,7 @@ from .routes import canales as r_canales
 from .routes import clients as r_clients
 from .routes import curacion as r_curacion
 from .routes import dashboard as r_dashboard
+from .routes import despliegue as r_despliegue
 from .routes import discovery as r_discovery
 from .routes import enrolamiento as r_enrolamiento
 from .routes import equipos as r_equipos
@@ -166,6 +167,7 @@ def create_app() -> FastAPI:
     app.include_router(r_discovery.router)
     app.include_router(r_enrolamiento.router)
     app.include_router(r_ayuda.router)
+    app.include_router(r_despliegue.router)
     app.include_router(r_equipos.router)
     app.include_router(r_usuarios.router)
     app.include_router(r_manual.router)

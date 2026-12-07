@@ -73,6 +73,14 @@ def glpi_publica(cfg) -> str:
     return url
 
 
+def glpi_publica_ok(cfg) -> bool:
+    try:
+        glpi_publica(cfg)
+        return True
+    except ServiceError:
+        return False
+
+
 def faltantes(cfg, cli: dict) -> list[str]:
     """Qué le falta al cliente para poder generar un instalador completo."""
     f = []
@@ -90,7 +98,8 @@ def faltantes(cfg, cli: dict) -> list[str]:
     return f
 
 
-def crear_enlace(conn: sqlite3.Connection, cfg, actor: str, cli: dict, tipo: str = "appliance") -> str:
+def crear_enlace(conn: sqlite3.Connection, cfg, actor: str, cli: dict, tipo: str = "appliance",
+                 ttl_h: int | None = None, max_usos: int | None = None) -> str:
     """Crea un enlace de instalación y devuelve el token EN CLARO (única vez).
 
     tipo='appliance' → install.sh (con secretos: vida corta, pocos usos).
@@ -103,7 +112,7 @@ def crear_enlace(conn: sqlite3.Connection, cfg, actor: str, cli: dict, tipo: str
             raise ServiceError("No se puede generar el instalador: " + "; ".join(falta) + ".")
         ttl, usos = cfg.enroll_ttl_h, cfg.enroll_max_usos
     elif tipo == "equipos":
-        ttl, usos = cfg.equipos_ttl_h, cfg.equipos_max_usos
+        ttl, usos = ttl_h or cfg.equipos_ttl_h, max_usos or cfg.equipos_max_usos   # el despliegue masivo pide más usos
     else:
         raise ServiceError("Tipo de enlace inválido.")
     token = secrets.token_urlsafe(32)

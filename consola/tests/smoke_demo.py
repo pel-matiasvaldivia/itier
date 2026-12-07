@@ -484,6 +484,54 @@ _m2 = re.search(r"/ayuda/([A-Za-z0-9_-]+)</code>", _inst2)
 check("ayuda B: rotar la clave cambia el enlace y el viejo deja de funcionar",
       bool(_m2) and _m2.group(1) != _clave and _pub.get(f"/ayuda/{_clave}").status_code == 404 and _pub.get(f"/ayuda/{_m2.group(1)}").status_code == 200)
 
+# ── Despliegue desatendido de Windows con Ventoy ────────────────────────────────────────────────────────────
+import io as _io, json as _json, zipfile as _zip  # noqa: E402
+import xml.etree.ElementTree as _ET  # noqa: E402
+
+_DEP = "/clientes/prueba-srl/despliegue"
+_pag = c.get(_DEP)
+check("despliegue: el formulario avisa que borra el disco 0", _pag.status_code == 200 and "borra el disco 0" in _pag.text)
+check("despliegue: sin sesión lleva al login", TestClient(app, follow_redirects=True).get(_DEP).url.path == "/login")
+_form = {"iso": "Win11_Spanish_x64.iso", "imagen": "Windows 11 Pro", "idioma_ui": "es-ES", "usuario": "itieradmin",
+         "clave": "Clave-Temporal-Despliegue-77&<>", "prefijo": "vines", "clave_windows": "", "instalar_itiers": "1",
+         "dias": "7", "equipos": "1", "confirma_borrado": "1"}
+_r = c.post(_DEP, data={**_form, "confirma_borrado": "", "csrf": csrf_de(_pag.text)})
+check("despliegue: sin confirmar el borrado no genera nada", _r.status_code == 400 and "borra el disco 0" in _r.text and "application/zip" not in _r.headers.get("content-type", ""))
+_r = c.post(_DEP, data={**_form, "clave": "corta", "csrf": csrf_de(_pag.text)})
+check("despliegue: clave corta rechazada y la clave no vuelve a la pantalla", _r.status_code == 400 and "entre 12 y 64" in _r.text and "corta" not in _r.text.split('name="clave"')[1][:120])
+_r = c.post(_DEP, data={**_form, "usuario": "Administrator", "csrf": csrf_de(_pag.text)})
+check("despliegue: no acepta «Administrator» como usuario local", _r.status_code == 400)
+_r = c.post(_DEP, data={**_form, "iso": "../../etc/passwd", "csrf": csrf_de(_pag.text)})
+check("despliegue: nombre de ISO con rutas rechazado", _r.status_code == 400)
+_r = c.post(_DEP, data={**_form, "csrf": "falso"})
+check("despliegue: CSRF falso rechazado", _r.status_code == 400)
+_r = c.post(_DEP, data={**_form, "csrf": csrf_de(_pag.text)})
+check("despliegue: genera un ZIP descargable", _r.status_code == 200 and _r.headers.get("content-type") == "application/zip"
+      and "itier-prueba-srl-ventoy.zip" in _r.headers.get("content-disposition", "") and _r.headers.get("cache-control") == "no-store", dict(_r.headers))
+_z = _zip.ZipFile(_io.BytesIO(_r.content))
+check("despliegue: el ZIP trae ventoy.json, la plantilla y el LEEME", sorted(_z.namelist()) == ["LEEME.txt", "ventoy/script/itier-prueba-srl-win11.xml", "ventoy/ventoy.json"], _z.namelist())
+_vj = _json.loads(_z.read("ventoy/ventoy.json"))
+check("despliegue: ventoy.json enlaza la ISO con la plantilla", _vj["auto_install"][0]["image"] == "/ISO/Win11_Spanish_x64.iso"
+      and _vj["auto_install"][0]["template"] == ["/ventoy/script/itier-prueba-srl-win11.xml"])
+_xml = _z.read("ventoy/script/itier-prueba-srl-win11.xml")
+_raiz = _ET.fromstring(_xml)   # XML bien formado, con los caracteres especiales de la clave escapados
+_ns = "{urn:schemas-microsoft-com:unattend}"
+_claves = [e.text for e in _raiz.iter(_ns + "Value") if e.text and e.text.startswith("Clave-Temporal")]
+check("despliegue: el XML es válido y conserva la clave tal cual (con & < >)", _claves == ["Clave-Temporal-Despliegue-77&<>"] * 2, _claves)
+check("despliegue: borra el disco 0 en GPT/UEFI", b"<WillWipeDisk>true</WillWipeDisk>" in _xml and b"<Type>EFI</Type>" in _xml and b"<Type>MSR</Type>" in _xml)
+check("despliegue: exige cambiar la clave y reinicia", b"/logonpasswordchg:yes" in _xml and b"shutdown /r" in _xml)
+_cmds = [e.text for e in _raiz.iter(_ns + "CommandLine")]
+_url = re.search(r"https?://[^']+/descargar/([A-Za-z0-9_-]+)/instalador\.ps1", " ".join(_cmds))
+check("despliegue: el XML baja el instalador desde un enlace de iTiers", bool(_url) and any("Rename-Computer" in x for x in _cmds), _cmds[:1])
+_tok = _url.group(1) if _url else "x"
+_ps = TestClient(app, follow_redirects=True).get(f"/descargar/{_tok}/instalador.ps1")
+check("despliegue: el enlace entrega el instalador en PowerShell", _ps.status_code == 200 and "Instalar-Ayuda" in _ps.text and "prueba-srl" in _ps.text, _ps.text[:200])
+check("despliegue: el enlace respeta el tope de usos (1 equipo)", TestClient(app, follow_redirects=True).get(f"/descargar/{_tok}/instalador.ps1").status_code == 404)
+check("despliegue: la clave temporal no queda en la auditoría", "Clave-Temporal-Despliegue" not in c.get("/auditoria").text and "despliegue.paquete.generado" in c.get("/auditoria").text)
+_r2 = c.post(_DEP, data={**{k: v for k, v in _form.items() if k != "instalar_itiers"}, "prefijo": "", "csrf": csrf_de(_pag.text)})
+_xml2 = _zip.ZipFile(_io.BytesIO(_r2.content)).read("ventoy/script/itier-prueba-srl-win11.xml")
+check("despliegue: sin agentes ni prefijo no baja nada ni renombra", b"descargar" not in _xml2 and b"Rename-Computer" not in _xml2 and b"shutdown" not in _xml2)
+
 # El operador NO entra al portal.
 check("operador: /portal lo manda a la consola", c.get("/portal").url.path == "/")
 

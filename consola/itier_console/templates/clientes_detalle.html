@@ -15,7 +15,7 @@
 
   <div class="d-tabs">
     {% if puede('equipos') %}<a class="pri" href="/equipos?cliente={{ cli.slug }}">🖥 Equipos y alertas</a>{% endif %}
-    {% if puede('instaladores') %}<a href="/clientes/{{ cli.slug }}/instaladores">📦 Instaladores</a>{% endif %}
+    {% if puede('instaladores') %}<a href="/clientes/{{ cli.slug }}/instaladores">📦 Instaladores</a><a href="/clientes/{{ cli.slug }}/despliegue">💿 Despliegue de Windows</a>{% endif %}
     {% if puede('curacion') %}<a href="/clientes/{{ cli.slug }}/criticidad">🎯 Criticidad (CMDB)</a>{% endif %}
     {% if puede('descubrimiento') %}<a href="/clientes/{{ cli.slug }}/descubrimiento">📡 Descubrimiento de red</a>{% endif %}
     {% if puede('agentes') %}<a href="/clientes/{{ cli.slug }}/agentes">📈 Agentes de Zabbix</a>{% endif %}

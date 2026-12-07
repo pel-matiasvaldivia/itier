@@ -326,6 +326,21 @@ def descargar_instalador(request: Request, token: str, conn: sqlite3.Connection 
     return _descarga(script, f"itier-{cli['slug']}-instalar.cmd")
 
 
+@router.get("/descargar/{token}/instalador.ps1")
+def descargar_instalador_ps1(request: Request, token: str, conn: sqlite3.Connection = Depends(get_db)):
+    """El mismo instalador, en PowerShell: lo baja el despliegue desatendido (Ventoy) al primer inicio de sesión."""
+    cli = enrolamiento.canjear(conn, token, _ip(request), tipo="equipos")
+    if not cli:
+        return PlainTextResponse("Enlace invalido o vencido.\n", status_code=404, headers=_NO_CACHE)
+    try:
+        script = enrolamiento.instalador_windows(
+            request.app.state.cfg, cli, formato="ps1", url_reporte=_url_reporte_equipos(request, conn, cli),
+            url_ayuda=_url_ayuda(request, conn, cli), url_portal=_base_publica(request))
+    except ServiceError:
+        return PlainTextResponse("Enlace invalido o vencido.\n", status_code=404, headers=_NO_CACHE)
+    return PlainTextResponse(script, headers=_NO_CACHE)
+
+
 # ── Equipos Windows: reporte del resultado de la instalación ─────────────────
 
 @router.post("/equipos/{clave}/reporte")

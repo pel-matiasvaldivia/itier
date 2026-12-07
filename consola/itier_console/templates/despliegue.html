@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block titulo %}Despliegue de Windows · {{ cli.nombre }} · Consola de iTiers{% endblock %}
+{% block contenido %}
+  <div class="l-head">
+    <div>
+      <p class="u-sub" style="margin:0 0 .2rem"><a href="/clientes/{{ cli.slug }}/instaladores">← Instaladores de {{ cli.nombre }}</a></p>
+      <h1>💿 Despliegue de Windows con Ventoy</h1>
+      <p class="u-sub">Un pendrive para instalar Windows 11 sin intervención, con los agentes de iTiers de {{ cli.nombre }} ya puestos.</p>
+    </div>
+  </div>
+
+  <div class="note note-bad" role="alert"><strong>⚠ Borra el disco 0 del equipo sin preguntar.</strong> Usalo solo para reinstalar. Probalo primero en una máquina virtual.</div>
+
+  {% if error %}<div class="note note-bad" role="alert">{{ error }}</div>{% endif %}
+
+  <div class="card">
+    <h2>Cómo funciona</h2>
+    <ol class="small">
+      <li>Descargás la ISO oficial de Windows 11 (la licencia es del cliente) y la copiás al pendrive con Ventoy.</li>
+      <li>Completás este formulario y descargás el paquete: la carpeta <code>ventoy/</code> con la plantilla desatendida y un <code>LEEME.txt</code>.</li>
+      <li>Arrancás el equipo desde el pendrive y elegís <em>Boot with auto installation template</em>. Instala, crea la cuenta local, baja e instala los agentes de iTiers y reinicia solo.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>Paquete para {{ cli.nombre }}</h2>
+    <form method="post" action="/clientes/{{ cli.slug }}/despliegue" class="form" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="d-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+        <label>Nombre del archivo ISO <span class="muted small">(copiado a la carpeta ISO del pendrive)</span>
+          <input type="text" name="iso" value="{{ o.iso }}" maxlength="84" required>
+        </label>
+        <label>Edición de Windows <span class="muted small">(nombre exacto de la imagen)</span>
+          <input type="text" name="imagen" value="{{ o.imagen }}" maxlength="60" required>
+        </label>
+        <label>Idioma de la ISO
+          <select name="idioma_ui">{% for k, v in idiomas.items() %}<option value="{{ k }}" {{ 'selected' if o.idioma_ui == k }}>{{ v }}</option>{% endfor %}</select>
+        </label>
+        <label>Prefijo del nombre del equipo <span class="muted small">(opcional; queda «PREFIJO-serie»)</span>
+          <input type="text" name="prefijo" value="{{ o.prefijo }}" maxlength="8" placeholder="VINES">
+        </label>
+        <label>Administrador local
+          <input type="text" name="usuario" value="{{ o.usuario }}" maxlength="20" required>
+        </label>
+        <label>Clave temporal <span class="muted small">(mínimo {{ min_clave }}; no se guarda; se exige cambiarla al entrar)</span>
+          <input type="password" name="clave" minlength="{{ min_clave }}" maxlength="64" required autocomplete="new-password">
+        </label>
+        <label>Clave de producto de Windows <span class="muted small">(opcional)</span>
+          <input type="text" name="clave_windows" value="{{ o.clave_windows }}" maxlength="29" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX">
+        </label>
+      </div>
+
+      <div class="d-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:.5rem">
+        <label>Vigencia del enlace de los agentes <span class="muted small">(días)</span>
+          <input type="number" name="dias" value="{{ dias }}" min="1" max="60">
+        </label>
+        <label>Equipos que se pueden instalar con el enlace
+          <input type="number" name="equipos" value="{{ equipos }}" min="1" max="1000">
+        </label>
+      </div>
+
+      <p><label><input type="checkbox" name="instalar_itiers" value="1" {{ 'checked' if o.instalar_itiers }} {{ 'disabled' if not itiers_ok }}> Instalar los agentes de iTiers (inventario y soporte remoto) al terminar</label>
+        {% if not itiers_ok %}<span class="muted small"> — falta configurar <code>ITIER_PUBLIC_GLPI_URL</code>.</span>{% endif %}</p>
+      <p><label><input type="checkbox" name="saltar_requisitos" value="1" {{ 'checked' if o.saltar_requisitos }}> Saltear los requisitos de Windows 11 (TPM, Secure Boot, RAM, CPU) — solo para hardware no compatible</label></p>
+      <p><label><input type="checkbox" name="confirma_borrado" value="1" required> Entiendo que la instalación <strong>borra el disco 0</strong> de cada equipo y que el archivo generado contiene la clave temporal en texto claro.</label></p>
+      <button class="btn btn-primary" type="submit">Generar y descargar el paquete</button>
+    </form>
+  </div>
+
+  <p class="muted small">La clave no se guarda en la consola; en la auditoría queda quién generó el paquete y con qué opciones. El enlace de los agentes vence y tiene un tope de equipos.</p>
+{% endblock %}
