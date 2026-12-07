@@ -72,5 +72,18 @@
     </form>
   </div>
 
+  <div class="card">
+    <h2>Reinstalar un equipo que ya está en uso (sin pendrive)</h2>
+    <p class="muted small">Para equipos que ya tienen el agente de iTiers y <strong>no tienen Intel AMT</strong>: un script que fija el <strong>próximo arranque por la red (PXE)</strong>, una sola vez, y reinicia. Con el servidor de despliegue encendido en la red del cliente, el equipo se reinstala solo.</p>
+    <ol class="small">
+      <li>Dejá encendido el servidor de despliegue (iVentoy) con la ISO y la plantilla desatendida de este cliente, y una <strong>selección automática</strong> por defecto: si queda esperando en un menú, el equipo no avanza.</li>
+      <li>Hacé un <strong>respaldo</strong> de los datos y guardá la clave de BitLocker.</li>
+      <li>Probá primero con <code>-SoloVerificar</code> (no cambia nada): muestra qué entrada de arranque por red encuentra el firmware.</li>
+      <li>Ejecutalo desde MeshCentral («Ejecutar comandos» o la terminal): <code>.\reinstalar-por-red.ps1 -Confirmo -Motivo "Ticket 1234"</code>. Cancela con <code>shutdown /a</code> durante la cuenta regresiva.</li>
+    </ol>
+    <p class="small"><span class="dot warn"></span>Solo equipos <strong>UEFI</strong> con el arranque por red habilitado en la BIOS. Es <strong>destructivo</strong>: borra el disco 0.</p>
+    <p><a class="btn btn-sm" href="/clientes/{{ cli.slug }}/despliegue/reinstalar-por-red.ps1">Descargar reinstalar-por-red.ps1</a></p>
+  </div>
+
   <p class="muted small">La clave no se guarda en la consola; en la auditoría queda quién generó el paquete y con qué opciones. El enlace de los agentes vence y tiene un tope de equipos.</p>
 {% endblock %}

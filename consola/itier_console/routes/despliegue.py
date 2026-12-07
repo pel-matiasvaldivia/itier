@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -38,6 +39,20 @@ def formulario(request: Request, slug: str, user: dict = Depends(require_permiso
     return render(request, "despliegue.html", cli=cli, o=despliegue_svc.Opciones(), idiomas=despliegue_svc.IDIOMAS_UI, modos=despliegue_svc.MODOS,
                   min_clave=despliegue_svc.MIN_CLAVE, error="", dias=14, equipos=100,
                   itiers_ok=enrolamiento.glpi_publica_ok(request.app.state.cfg))
+
+
+@router.get("/clientes/{slug}/despliegue/reinstalar-por-red.ps1")
+def script_reinstalar(request: Request, slug: str, user: dict = Depends(require_permiso("instaladores")),
+                      conn: sqlite3.Connection = Depends(get_db)):
+    """Script que deja un equipo en uso arrancando por la red (PXE) una sola vez, para reinstalarlo sin pendrive."""
+    cli = onboarding.obtener_cliente_por_slug(conn, slug)
+    if not cli:
+        return RedirectResponse("/clientes", status_code=303)
+    ruta = Path(__file__).resolve().parent.parent / "deploy_templates" / "reinstalar-por-red.ps1"
+    audit.registrar(conn, user["user"], "despliegue.script_reinstalar.descargado", {"cliente": cli["nombre"]})
+    cuerpo = ruta.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
+    return Response(cuerpo, media_type="application/octet-stream",
+                    headers={**_NO_CACHE, "Content-Disposition": 'attachment; filename="reinstalar-por-red.ps1"'})
 
 
 @router.post("/clientes/{slug}/despliegue")

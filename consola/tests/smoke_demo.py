@@ -544,6 +544,16 @@ check("despliegue red: el XML es válido", _ET.fromstring(_zr.read("iventoy/itie
 check("despliegue: un modo desconocido se rechaza", c.post(_DEP, data={**_form, "modo": "otro", "csrf": csrf_de(_pag.text)}).status_code == 400)
 check("despliegue: el formulario ofrece pendrive y red", "Por la red" in _pag.text and "Pendrive con Ventoy" in _pag.text)
 
+# Reinstalar por la red un equipo en uso (sin AMT): script de arranque PXE de una sola vez
+_sr = c.get(_DEP + "/reinstalar-por-red.ps1")
+check("reinstalar: el script se descarga y es ASCII puro", _sr.status_code == 200 and _sr.text.isascii() and "reinstalar-por-red.ps1" in _sr.headers.get("content-disposition", ""))
+check("reinstalar: arranque por red de UNA sola vez (bootsequence), no cambia el orden permanente", "bootsequence" in _sr.text and "displayorder" not in _sr.text.lower())
+check("reinstalar: exige -Confirmo y -Motivo y solo corre en UEFI", "-Confirmo" in _sr.text and "-Motivo" in _sr.text and "PEFirmwareType" in _sr.text)
+check("reinstalar: tiene modo de solo verificar y permite cancelar", "SoloVerificar" in _sr.text and "shutdown /a" in _sr.text)
+check("reinstalar: sin sesión no se descarga", TestClient(app, follow_redirects=True).get(_DEP + "/reinstalar-por-red.ps1").url.path == "/login")
+check("reinstalar: queda en la auditoría", "despliegue.script_reinstalar.descargado" in c.get("/auditoria").text)
+check("reinstalar: el formulario lo explica", "Reinstalar un equipo que ya está en uso" in c.get(_DEP).text)
+
 # El operador NO entra al portal.
 check("operador: /portal lo manda a la consola", c.get("/portal").url.path == "/")
 
