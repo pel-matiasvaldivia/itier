@@ -10,9 +10,12 @@ Modelo de confianza:
 
 from __future__ import annotations
 
+import logging
 import re
 import secrets
 import sqlite3
+import threading
+from datetime import datetime, timezone
 
 from .. import audit
 from ..adapters import AdapterError
@@ -110,3 +113,142 @@ def enrolar_equipo(conn: sqlite3.Connection, cfg, clave: str, equipo: str, ip: s
         raise ServiceError("El servidor de backup no está disponible.") from e
     audit.registrar(conn, f"equipo:{nombre}", "backup.equipo.enrolado", {"cliente": cli["nombre"], "equipo": nombre, "ip": ip})
     return r
+
+
+# ── Estado, alertas y custodia (B3) ──────────────────────────────────────────────────────────────
+
+log = logging.getLogger("itier.backup")
+HORAS_ATRASO = 48          # sin copia nueva desde hace más que esto → alerta
+HORAS_GRACIA_ALTA = 48     # un equipo recién dado de alta tiene este plazo para su primera copia
+
+
+def _horas_desde(ts: str) -> float | None:
+    try:
+        d = datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        return None
+    return (datetime.now(timezone.utc) - d).total_seconds() / 3600
+
+
+def resumen(cfg, cli: dict) -> dict:
+    """Estado por equipo, listo para mostrar: ok / atrasado / fallos / sin_copias / nuevo. Ordenado con lo urgente primero."""
+    with backup_adapter.cliente(cfg) as b:
+        st = b.estado(cli["slug"])
+    altas = st.get("altas") or {}
+    filas: list[dict] = []
+    for nombre, e in (st.get("equipos") or {}).items():
+        h = e.get("horas_desde_ultimo")
+        fallidos = sum(int(c.get("fallidos") or 0) for c in e.get("carpetas", []))
+        estado = "atrasado" if h is None or h > HORAS_ATRASO else "fallos" if fallidos else "ok"
+        filas.append({"equipo": nombre, "estado": estado, "horas": h, "ultimo": e.get("ultimo_inicio", ""), "fallidos": fallidos,
+                      "bytes": sum(int(c.get("bytes") or 0) for c in e.get("carpetas", [])), "carpetas": len(e.get("carpetas", []))})
+    for nombre in st.get("sin_copias") or []:
+        h = _horas_desde(altas.get(nombre, ""))
+        filas.append({"equipo": nombre, "estado": "sin_copias" if h is not None and h > HORAS_GRACIA_ALTA else "nuevo", "horas": None,
+                      "ultimo": "", "fallidos": 0, "bytes": 0, "carpetas": 0, "alta_horas": h})
+    orden = {"sin_copias": 0, "atrasado": 1, "fallos": 2, "nuevo": 3, "ok": 4}
+    filas.sort(key=lambda f: (orden[f["estado"]], f["equipo"]))
+    return {"filas": filas, "mantenimiento": st.get("mantenimiento") or "",
+            "total_bytes": sum(f["bytes"] for f in filas), "problemas": sum(1 for f in filas if f["estado"] in ("sin_copias", "atrasado"))}
+
+
+def _motivo(f: dict) -> str:
+    if f["estado"] == "sin_copias":
+        return "nunca hizo una copia desde que se dio de alta"
+    return f"sin copia nueva hace {int(f['horas']) if f['horas'] is not None else '?'} h"
+
+
+def sincronizar(conn: sqlite3.Connection, cfg) -> int:
+    """Abre una alerta (ticket + push) por equipo sin copia reciente y la cierra cuando vuelve a copiar. → cambios."""
+    from . import push as push_svc, tickets as tickets_svc
+    cambios = 0
+    for cli in [dict(r) for r in conn.execute("SELECT * FROM clients WHERE estado='activo' AND backup_estado='activo'")]:
+        try:
+            filas = resumen(cfg, cli)["filas"]
+        except (AdapterError, ServiceError) as e:
+            log.info("Vigía de backup: no se pudo leer %s: %s", cli["slug"], e)
+            continue
+        malos = {f["equipo"]: f for f in filas if f["estado"] in ("sin_copias", "atrasado")}
+        abiertas = {r["equipo"]: dict(r) for r in conn.execute("SELECT * FROM backup_alertas WHERE client_id=? AND fin IS NULL", (cli["id"],))}
+        ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        for nombre, f in malos.items():
+            if nombre in abiertas:
+                continue
+            motivo = _motivo(f)
+            ticket = None
+            if cfg.glpi_configurado and cli.get("glpi_entity_id"):
+                try:
+                    ticket = tickets_svc.crear(cfg, f"[Backup] {nombre} sin copia reciente",
+                                               f"Alerta automática de iTiers.\n\nCliente: {cli['nombre']}\nEquipo: {nombre}\nMotivo: {motivo}\n\n"
+                                               "Revisar que el equipo esté encendido y con internet, y el registro C:\\ProgramData\\iTier\\backup.log.",
+                                               int(cli["glpi_entity_id"]), priority=3)
+                except Exception as e:  # noqa: BLE001
+                    log.info("Vigía de backup: no se pudo abrir el ticket: %s", e)
+            conn.execute("INSERT INTO backup_alertas(client_id, equipo, motivo, inicio, ticket_id) VALUES (?,?,?,?,?)",
+                         (cli["id"], nombre, motivo, ahora, ticket))
+            try:
+                push_svc.avisar(conn, cfg, f"💾 Backup · {cli['nombre']}", f"{nombre}: {motivo}", f"/clientes/{cli['slug']}/backup",
+                                cliente_id=cli["id"], urgente=False, tag=f"backup-{cli['id']}-{nombre}")
+            except Exception:  # noqa: BLE001
+                pass
+            cambios += 1
+        for nombre, a in abiertas.items():
+            if nombre not in malos:
+                conn.execute("UPDATE backup_alertas SET fin=? WHERE id=?", (ahora, a["id"]))
+                if a.get("ticket_id"):
+                    try:
+                        tickets_svc.seguimiento(cfg, int(a["ticket_id"]), f"{nombre} volvió a hacer copias (aviso automático de la consola).")
+                    except Exception:  # noqa: BLE001
+                        pass
+                cambios += 1
+        conn.commit()
+    return cambios
+
+
+def iniciar_vigia(cfg, cada_s: int = 3600) -> threading.Event | None:
+    if cfg.demo or not cfg.backup_enabled:
+        return None
+    from .. import db as db_mod
+    parar = threading.Event()
+
+    def _loop() -> None:
+        while not parar.wait(cada_s):
+            try:
+                conn = db_mod.connect(cfg.db_path)
+                try:
+                    sincronizar(conn, cfg)
+                finally:
+                    conn.close()
+            except Exception as e:  # noqa: BLE001
+                log.warning("Vigía de backup: %s", e)
+
+    threading.Thread(target=_loop, name="itier-backup", daemon=True).start()
+    return parar
+
+
+def revocar(conn: sqlite3.Connection, cfg, actor: str, cli: dict, equipo: str) -> None:
+    equipo = limpiar_equipo(equipo)
+    if not _EQUIPO_RE.fullmatch(equipo):
+        raise ServiceError("Nombre de equipo inválido.")
+    try:
+        with backup_adapter.cliente(cfg) as b:
+            b.quitar_equipo(cli["slug"], equipo)
+    except AdapterError as e:
+        raise ServiceError(f"No se pudo revocar: {e.detalle}") from e
+    conn.execute("UPDATE backup_alertas SET fin=? WHERE client_id=? AND equipo=? AND fin IS NULL",
+                 (datetime.now(timezone.utc).isoformat(timespec="seconds"), cli["id"], equipo))
+    conn.commit()
+    audit.registrar(conn, actor, "backup.equipo.revocado", {"cliente": cli["nombre"], "equipo": equipo})
+
+
+def mantenimiento(conn: sqlite3.Connection, cfg, actor: str, cli: dict) -> None:
+    try:
+        with backup_adapter.cliente(cfg) as b:
+            b.mantenimiento(cli["slug"])
+    except AdapterError as e:
+        raise ServiceError(f"No se pudo correr el mantenimiento: {e.detalle}") from e
+    audit.registrar(conn, actor, "backup.mantenimiento", {"cliente": cli["nombre"]})
+
+
+def alertas_abiertas(conn: sqlite3.Connection, client_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM backup_alertas WHERE client_id=? AND fin IS NULL ORDER BY inicio", (client_id,))]

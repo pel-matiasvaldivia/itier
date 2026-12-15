@@ -506,6 +506,30 @@ c.post("/clientes/prueba-srl/backup/rotar", data={"csrf": csrf_de(_pi.text)})
 check("backup: rotar invalida la clave vieja", _pe.post("/" + _ruta, json={"equipo": "pc-zz"}).status_code == 404)
 _ay2.reiniciar_limites()
 
+# B3: pantalla de estado, alertas, revocación y custodia de la clave
+_pb = c.get("/clientes/prueba-srl/backup")
+check("backup B3: la pantalla lista los equipos con su estado", _pb.status_code == 200 and "pc-ventas-01" in _pb.text and "Al día" in _pb.text and "Nunca copió" in _pb.text, _pb.text[-400:])
+from itier_console.services import backup as _bk3  # noqa: E402
+from itier_console import db as _db3  # noqa: E402
+_cn = _db3.connect(os.environ["ITIER_CONSOLE_DB"])
+_n1 = _bk3.sincronizar(_cn, app.state.cfg)
+_ab = _bk3.alertas_abiertas(_cn, _cn.execute("SELECT id FROM clients WHERE slug='prueba-srl'").fetchone()["id"])
+check("backup B3: el equipo que nunca copió abre UNA alerta (el sano no)", _n1 == 1 and [a["equipo"] for a in _ab] == ["pc-deposito"], (_n1, _ab))
+check("backup B3: repetir la revisión no duplica la alerta", _bk3.sincronizar(_cn, app.state.cfg) == 0)
+_cn.close()
+_pb = c.get("/clientes/prueba-srl/backup")
+check("backup B3: la alerta abierta se ve en la pantalla", "Alertas abiertas" in _pb.text and "pc-deposito" in _pb.text)
+_r = c.post("/clientes/prueba-srl/backup/clave", data={"csrf": csrf_de(_pb.text)})
+_kk = re.search(r"<code style=\"word-break:break-all[^>]*>([^<]+)</code>", _r.text)
+check("backup B3: ver la clave del repositorio la muestra y no se cachea", bool(_kk) and _kk.group(1).startswith("clave-demo-") and "no-store" in _r.headers.get("cache-control", ""), _r.text[-300:])
+check("backup B3: ver la clave sin CSRF no la muestra", "clave-demo-" not in c.post("/clientes/prueba-srl/backup/clave", data={"csrf": "x"}).text)
+_aud = c.get("/auditoria").text
+check("backup B3: la vista de la clave queda en la auditoría", "backup.clave_repositorio.vista" in _aud)
+_r = c.post("/clientes/prueba-srl/backup/equipos/pc-deposito/revocar", data={"csrf": csrf_de(_pb.text)})
+check("backup B3: revocar un equipo confirma", "revocado" in _r.text)
+_r = c.post("/clientes/prueba-srl/backup/mantenimiento", data={"csrf": csrf_de(_pb.text)})
+check("backup B3: el mantenimiento se puede forzar", "Mantenimiento ejecutado" in _r.text)
+
 # El instalador de Windows lleva el ícono de ayuda con la clave del cliente.
 _ps1 = c.get("/clientes/prueba-srl/instaladores/windows.ps1")
 check("ayuda: el instalador de Windows instala el ícono con el enlace del cliente",

@@ -145,6 +145,7 @@ try:
           cod == 200 and len(e1.get("carpetas", [])) == 2 and max(c["bytes"] for c in e1["carpetas"]) > 500000
           and all(c["fallidos"] == 0 for c in e1["carpetas"]) and e1["horas_desde_ultimo"] is not None and e1["horas_desde_ultimo"] < 1, st)
     check("estado: pc2 figura SIN copias (para alertar)", st["sin_copias"] == ["pc2"], st)
+    check("estado: trae la fecha de alta de cada equipo", set(st["altas"]) >= {"pc1", "pc2"} and st["altas"]["pc2"][:2] == "20", st)
 
     print("== Mantenimiento")
     cod, m = api("POST", "/clientes/clientea/mantenimiento")

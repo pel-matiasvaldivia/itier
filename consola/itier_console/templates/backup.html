@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block titulo %}Copias de seguridad · {{ cli.nombre }} · Consola de iTiers{% endblock %}
+{% macro tam(n) %}{% if n >= 1073741824 %}{{ '%.1f'|format(n / 1073741824) }} GB{% elif n >= 1048576 %}{{ '%.0f'|format(n / 1048576) }} MB{% else %}{{ n }} B{% endif %}{% endmacro %}
+{% block contenido %}
+  <div class="l-head">
+    <div>
+      <p class="u-sub" style="margin:0 0 .2rem"><a href="/clientes/{{ cli.slug }}/instaladores">← Instaladores de {{ cli.nombre }}</a></p>
+      <h1>💾 Copias de seguridad</h1>
+      <p class="u-sub">Estado de las copias de los equipos de {{ cli.nombre }}. Cada equipo copia una vez por día; se avisa y se abre un ticket si pasan más de 48 h sin copia.</p>
+    </div>
+  </div>
+
+  {% if clave %}
+  <div class="note note-bad" role="alert">
+    <strong>Clave del repositorio de {{ cli.nombre }}</strong> — guardala en el gestor de claves de iTiers. Sin ella no se puede restaurar si se pierde la consola. Esta vista quedó registrada en la auditoría.
+    <p style="margin:.5rem 0 0"><code style="word-break:break-all;font-size:1.05rem">{{ clave }}</code></p>
+  </div>
+  {% endif %}
+  {% if error %}<div class="u-err">{{ error }}</div>{% endif %}
+
+  {% if not activo %}
+  <div class="card"><p>El backup no está activo para este cliente. Activalo desde <a href="/clientes/{{ cli.slug }}/instaladores">Instaladores</a>.</p></div>
+  {% else %}
+  <div class="u-stats">
+    <div class="u-stat"><b>{{ r.filas|length }}</b><span>Equipos con backup</span></div>
+    <div class="u-stat {{ 'bad' if r.problemas else '' }}"><b>{{ r.problemas }}</b><span>Sin copia reciente</span></div>
+    <div class="u-stat"><b>{{ tam(r.total_bytes) }}</b><span>Último total copiado</span></div>
+  </div>
+
+  {% if alertas %}
+  <div class="note"><strong>Alertas abiertas:</strong>
+    {% for a in alertas %}<br>• {{ a.equipo }} — {{ a.motivo }} (desde {{ a.inicio[:16]|replace('T', ' ') }} UTC){% if a.ticket_id %} · <a href="/tickets/{{ a.ticket_id }}">ticket #{{ a.ticket_id }}</a>{% endif %}{% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>Equipos</h2>
+    {% if r.filas %}
+    <div class="tscroll"><table class="tabla">
+      <thead><tr><th>Equipo</th><th>Estado</th><th>Última copia (UTC)</th><th>Tamaño</th><th>Fallos</th><th></th></tr></thead>
+      <tbody>
+      {% for f in r.filas %}
+      <tr>
+        <td><b>{{ f.equipo }}</b></td>
+        <td>{% if f.estado == 'ok' %}<span class="l-pill ok"><i></i>Al día</span>
+            {% elif f.estado == 'fallos' %}<span class="l-pill warn"><i></i>Con fallos</span>
+            {% elif f.estado == 'atrasado' %}<span class="l-pill bad"><i></i>Atrasado</span>
+            {% elif f.estado == 'sin_copias' %}<span class="l-pill bad"><i></i>Nunca copió</span>
+            {% else %}<span class="l-pill warn"><i></i>Recién agregado</span>{% endif %}</td>
+        <td>{% if f.ultimo %}{{ f.ultimo[:16]|replace('T', ' ') }}{% if f.horas is not none %} <small class="l-mut">(hace {{ f.horas|int }} h)</small>{% endif %}{% else %}—{% endif %}</td>
+        <td>{{ tam(f.bytes) if f.bytes else '—' }}</td>
+        <td>{{ f.fallidos or '—' }}</td>
+        <td><form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/revocar" class="inline"
+                  onsubmit="return confirm('Revocar a {{ f.equipo }}: deja de poder copiar y leer. Sus copias quedan hasta que venzan. ¿Seguro?');">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Revocar</button></form></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<p class="muted">Todavía no hay equipos con backup. Se dan de alta solos al correr el instalador de Windows.</p>{% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Administración</h2>
+    <p class="muted small">Último mantenimiento: {{ r.mantenimiento or 'todavía no corrió' }}. Corre solo cada noche; acá podés forzarlo.</p>
+    <div class="acciones" style="display:flex;flex-wrap:wrap;gap:.5rem">
+      <form method="post" action="/clientes/{{ cli.slug }}/backup/mantenimiento" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Correr mantenimiento ahora</button></form>
+      <form method="post" action="/clientes/{{ cli.slug }}/backup/clave" class="inline"
+            onsubmit="return confirm('Se va a mostrar la clave del repositorio y queda en la auditoría. ¿Continuar?');">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Ver clave del repositorio</button></form>
+    </div>
+  </div>
+  {% endif %}
+{% endblock %}

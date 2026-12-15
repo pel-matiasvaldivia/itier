@@ -90,6 +90,8 @@ def create_app() -> FastAPI:
     _canales.iniciar_poller(cfg)
     from .services import red as _red
     _red.iniciar_vigia(cfg)
+    from .services import backup as _backup
+    _backup.iniciar_vigia(cfg)
 
     app.add_middleware(
         SessionMiddleware,

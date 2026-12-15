@@ -141,6 +141,18 @@ CREATE TABLE IF NOT EXISTS red_alertas (
     ticket_id   INTEGER
 );
 
+-- Alertas de backup (equipo sin copia reciente / nunca respaldado): una abierta por equipo; fin = recuperada.
+CREATE TABLE IF NOT EXISTS backup_alertas (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id   INTEGER NOT NULL,
+    equipo      TEXT    NOT NULL,
+    motivo      TEXT    NOT NULL,
+    inicio      TEXT    NOT NULL,
+    fin         TEXT,
+    ticket_id   INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_backup_alertas ON backup_alertas(client_id, equipo, fin);
+
 CREATE TABLE IF NOT EXISTS endpoint_reports (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id     INTEGER NOT NULL,

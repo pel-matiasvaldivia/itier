@@ -308,7 +308,7 @@ def estado(slug: str) -> dict:
             e["ultimo_inicio"] = sn["startTime"]
             e["horas_desde_ultimo"] = round((ahora - ts) / 3600, 1)
     sin = [n for n in reg["equipos"] if n not in equipos]
-    return {"cliente": slug, "equipos": equipos, "sin_copias": sin, "mantenimiento": reg.get("mantenimiento")}
+    return {"cliente": slug, "equipos": equipos, "sin_copias": sin, "altas": dict(reg["equipos"]), "mantenimiento": reg.get("mantenimiento")}
 
 
 def mantenimiento(slug: str) -> dict:

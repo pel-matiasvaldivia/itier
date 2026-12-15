@@ -38,7 +38,7 @@ class _ConexionFijada(http.client.HTTPSConnection):
 
 
 def _estado_demo() -> dict:
-    return {"cliente": "demo", "equipos": {
+    return {"cliente": "demo", "altas": {"pc-ventas-01": "2026-11-01T10:00:00", "pc-deposito": "2026-12-10T10:00:00"}, "equipos": {
         "pc-ventas-01": {"carpetas": [{"ruta": "C:\\ProgramData\\iTier\\vss\\C\\Users", "inicio": "2026-12-15T03:10:00Z", "bytes": 48_200_000_000,
                                        "archivos": 120345, "fallidos": 0}], "ultimo_inicio": "2026-12-15T03:10:00Z", "horas_desde_ultimo": 5.0}},
         "sin_copias": ["pc-deposito"], "mantenimiento": "2026-12-15T03:00:00"}
@@ -92,6 +92,16 @@ class BackupClient:
         if self.demo:
             return 2
         return int(((self._pedir("GET", "/clientes").get("clientes") or {}).get(slug) or {}).get("equipos", 0))
+
+    def quitar_equipo(self, slug: str, equipo: str) -> dict:
+        if self.demo:
+            return {"revocado": True}
+        return self._pedir("DELETE", f"/clientes/{slug}/equipos/{equipo}")
+
+    def mantenimiento(self, slug: str) -> dict:
+        if self.demo:
+            return {"ok": True}
+        return self._pedir("POST", f"/clientes/{slug}/mantenimiento", {})
 
     def estado(self, slug: str) -> dict:
         if self.demo:

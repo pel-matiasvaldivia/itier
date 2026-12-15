@@ -123,3 +123,10 @@ La **guarda cifrada de la clave** del repositorio en la consola queda para B3 (h
 - **Copia**: `backup.ps1` crea una instantánea VSS, la monta en `C:\ProgramData\iTier\vss\C` (ruta constante) y copia `…\Users`; si VSS falla, copia `C:\Users`
   directo y lo anota. **No se usan acciones de Kopia** (un servidor con acciones sería un canal de ejecución remota hacia todos los equipos).
 - **Pendiente**: ejecutar `docs/11` en Windows real (VSS, ACL, tarea programada, tamaño de la primera copia) y B3 (pantalla de estado y alertas).
+
+## B3 — Pantalla de estado, alertas y custodia (implementado; probado en modo demo)
+
+- **Pantalla** `/clientes/{slug}/backup` (permiso `instaladores`): por equipo, estado (al día / con fallos / atrasado >48 h / nunca copió / recién agregado), última copia, tamaño, y acciones: revocar equipo, correr mantenimiento, ver la clave del repositorio.
+- **Alertas**: un vigía (cada hora, no corre en demo) lee `estado` de cada cliente con backup. Un equipo atrasado o que nunca copió (pasadas 48 h del alta) abre **una** alerta (`backup_alertas`) con ticket en GLPI (prioridad media) y push; cuando vuelve a copiar, se cierra y se deja un seguimiento en el ticket. `backupd` ahora devuelve `altas` (fecha de alta por equipo) para distinguir «nuevo» de «nunca copió».
+- **Custodia de la clave**: se muestra solo por POST con CSRF, sin caché, y cada vista queda en la auditoría (`backup.clave_repositorio.vista`). Guardarla fuera de la consola es obligatorio: si se pierde `ITIER_CONSOLE_SECRET` no se puede descifrar.
+- **Pendiente**: informe mensual por cliente (PDF/correo), renovación de credenciales de un equipo desde la pantalla, restauración guiada (B4).

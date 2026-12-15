@@ -33,7 +33,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ticket: '/tickets/1042', activo_nuevo: '/clientes/diario-los-andes/activos/nuevo', m365: '/m365/aplicacion', equipo: '/clientes/diario-los-andes/equipo', red: '/clientes/diario-los-andes/red', guardia: '/guardia' };
   await pg.goto(base + '/clientes/diario-los-andes/instaladores'); await pg.waitForLoadState('networkidle');
   const clave = await pg.evaluate(() => { const m = document.body.innerText.match(/\/ayuda\/([A-Za-z0-9_-]+)/); return m ? m[1] : ''; });
-  pages.instaladores = '/clientes/diario-los-andes/instaladores'; pages.despliegue = '/clientes/diario-los-andes/despliegue'; pages.ayuda = '/ayuda/' + clave + '?equipo=PC-CECI&usuario=ceci';
+  const bk = await pg.$('button:has-text("Activar backup")'); if (bk) { await bk.click(); await pg.waitForLoadState('networkidle'); }
+  pages.backup = '/clientes/diario-los-andes/backup'; pages.instaladores = '/clientes/diario-los-andes/instaladores'; pages.despliegue = '/clientes/diario-los-andes/despliegue'; pages.ayuda = '/ayuda/' + clave + '?equipo=PC-CECI&usuario=ceci';
   if (ONLY) { const k = ONLY.split(','); pages = Object.fromEntries(Object.entries(pages).filter(([n]) => k.includes(n))); }
   for (const [name, p] of Object.entries(pages)) {
     await pg.goto(base + p); await pg.waitForLoadState('networkidle');

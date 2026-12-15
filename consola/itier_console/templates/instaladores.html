@@ -141,6 +141,7 @@
       <button class="u-b" type="submit">Activar backup para este cliente</button>
     </form>
     {% else %}
+    <p class="small"><a class="btn" href="/clientes/{{ cli.slug }}/backup">Ver estado de las copias</a></p>
     <p class="small">Backup <strong>activo</strong>. Los instaladores de Windows (equipos, no el rol central) dan de alta el equipo y programan la copia diaria.</p>
     {% if not bk_kopia %}<p class="small" style="color:var(--warn,#b45309)">Falta <code>ITIER_KOPIA_WIN_URL</code> / <code>ITIER_KOPIA_WIN_SHA256</code>: sin ellos el instalador no incluye el backup.</p>{% endif %}
     <form method="post" action="/clientes/{{ cli.slug }}/backup/rotar" class="inline"
