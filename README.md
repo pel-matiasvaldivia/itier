@@ -45,6 +45,7 @@ que aprenda ITIL, ni que contrate un ingeniero, ni que exponga sus datos a una n
 | [08 · Modelo operativo y de negocio](docs/08-modelo-operativo-y-negocio.md) | Circuito, roles/accesos (operador vs cliente), planes y adopción |
 | [09 · Guía de laboratorio del despliegue](docs/09-guia-laboratorio-despliegue.md) | Probar con una VM el despliegue desatendido de Windows por red y el script de reinstalación |
 | [10 · Hoja de ruta de brechas](docs/10-hoja-de-ruta-brechas.md) | Qué falta frente a suites de MSP (parches, backup, seguridad…), por horizontes, con Kopia para backup |
+| [11 · Laboratorio de Kopia en Windows](docs/11-guia-laboratorio-kopia-windows.md) | Pruebas de backup que faltan: Windows/VSS, conectividad, rendimiento y nube |
 | [ADRs](docs/adr/) | Decisiones de arquitectura, con alternativas descartadas |
 
 ## Estructura del repositorio

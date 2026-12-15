@@ -1,6 +1,6 @@
 # ADR-0012 — Backup de equipos con Kopia (servidor de repositorio, agente por equipo)
 
-- Estado: **propuesta** · pendiente de validar en laboratorio (etapa B0). Nada de lo que sigue está implementado ni probado todavía.
+- Estado: **propuesta** · B0 (laboratorio) hecho **en parte**: el servidor de repositorio se probó en Linux con Kopia v0.23.1 (ver «Resultados de B0»). Falta Windows/VSS, conectividad por Cloudflare, nube y restauración con equipos reales. Nada está integrado todavía en el producto.
 
 ## Contexto
 Frente a suites de MSP como Kaseya (Datto Endpoint Backup, SaaS Protection, BCDR), iTiers no ofrece **ningún backup**.
@@ -31,7 +31,8 @@ Datos verificados en su documentación y repositorio:
 1. **Un repositorio por cliente**, con su propia clave de cifrado y su propio bucket o prefijo: aislamiento, costo imputable y
    baja limpia.
 2. **Los equipos no guardan credenciales del almacenamiento**: se autentican contra el servidor con un usuario propio y solo
-   pueden **agregar** (ACL `APPEND`). Un ransomware en un equipo no puede borrar los backups.
+   pueden **agregar** (ACL `APPEND`). Un ransomware en un equipo no puede borrar los backups. **Los permisos por defecto de Kopia NO
+   alcanzan** (ver «Resultados de B0»): hay que cambiar dos reglas.
 3. **Retención y mantenimiento los ejecuta el servidor**, no los equipos.
 4. **La clave del repositorio se guarda cifrada en la consola** (igual que los demás secretos) y se documenta el
    procedimiento de recuperación: si se pierde la clave, los datos no se pueden recuperar.
@@ -68,3 +69,35 @@ Datos verificados en su documentación y repositorio:
 - Nueva pieza a operar: servidor de backup y almacenamiento (costo por cliente que hay que trasladar al precio).
 - Se ofrece como **servicio adicional** (no incluido en las capas actuales): cargo por equipo y/o por GB protegido [a definir].
 - La consola gana la pantalla «Backups» y reglas de alerta; el instalador de Windows gana un módulo opcional de Kopia.
+
+## Resultados de B0 · servidor de repositorio (Linux, Kopia v0.23.1, disco local)
+Reproducible con `deploy/backup/lab/probar-servidor.sh` (20 comprobaciones, todas en verde). **No prueba Windows ni la nube.**
+
+| Punto del ADR | Resultado |
+|---|---|
+| 2 · Un equipo no puede borrar | **Con los permisos por defecto, SÍ puede**: borra sus propias copias y puede bajar su retención. Con dos cambios queda resuelto (abajo) |
+| 5 · Restauración | Restaurar una copia completa es idéntico al original. Archivo suelto y montaje no se probaron |
+| 6 · API para la consola | La API HTTP del servidor (`/api/v1/sources`) **no sirve** para el usuario de lectura (acceso denegado). Sí sirve **conectarse como cliente de solo lectura** y correr `kopia snapshot list --all --json`: da fecha de inicio, tamaño, archivos fallidos y retención de cada copia de todos los equipos |
+| Deduplicación | El mismo archivo de 3 MB en dos equipos ocupa una sola vez en el repositorio |
+| Aislamiento | Un equipo no ve las copias de otro (los datos sí son compartidos dentro del repositorio: por eso uno por cliente) |
+| Mantenimiento | Un cliente no puede correrlo («solo en repositorio directo»); el servidor sí (vencimiento y mantenimiento completo) |
+
+**Los dos cambios de permisos obligatorios** (probados):
+1. Reemplazar la regla `FULL` sobre las copias propias (`type=snapshot,hostname=OWN_HOST,username=OWN_USER`) por **`APPEND`**.
+   Resultado: el equipo crea copias pero «access denied» al borrar.
+2. Reemplazar la regla `FULL` sobre las políticas propias (`type=policy,…`) por **`READ`**. Si no, un equipo comprometido puede bajar su retención
+   a 1 copia y el mantenimiento del servidor borraría el resto.
+Después de cada cambio de ACL o de usuarios: `kopia server refresh` con las credenciales de control (si no, tarda 5 a 10 minutos).
+
+**Consecuencias de diseño que salieron del laboratorio**
+- **Un usuario del servidor por equipo** (`equipo@cliente`, cada uno con su clave): no hay credencial compartida. El enrolamiento debe crear ese usuario
+  al instalar, lo que exige un pequeño servicio en el servidor de backup (la consola no debería tener acceso directo al repositorio). A diseñar en B1.
+- **La consola monitorea como cliente de solo lectura** (`monitor@consola`, `READ` sobre todas las copias), no por la API HTTP.
+- **Las acciones** (VSS en Windows) se activan con `--enable-actions` al conectar, y las de carpeta **no se heredan**: deben fijarse por carpeta; con
+  `--persist-action-script` el script puede vivir en el repositorio. Como los clientes no pueden escribir políticas, **solo el administrador** las define.
+- **Sin cuotas:** un equipo comprometido puede llenar el almacenamiento agregando datos (aunque no borre). Hay que vigilar el crecimiento y alertar.
+- **El binario se compiló desde el código fuente oficial** (`go install` desde el proxy de Go); en producción hay que descargar el oficial y verificar su suma de control.
+
+## Pendiente de B0 (necesita equipos reales o la nube)
+Puntos 1 (Windows 11 con VSS), 3 (Cloudflare y gRPC), 4 (rendimiento y límite de ancho de banda), 5 (equipo reinstalado por PXE y restaurado) y 7 (retención de objetos en la nube).
+Guía: `docs/11-guia-laboratorio-kopia-windows.md`.
