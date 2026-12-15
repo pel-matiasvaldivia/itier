@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 
 from fastapi import FastAPI, Request
@@ -20,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import perf, security
+from .adapters import glpi as glpi_mod
 from .config import Config
 from .db import connect, init_db
 from .deps import AccesoConsola, AlcanceRedirigir, AccesoPortal, AuthRequired, CambioClaveRequerido, PermisoDenegado, BASE, flash
@@ -182,6 +184,15 @@ def create_app() -> FastAPI:
     app.include_router(r_reportes.router)
     app.include_router(r_audit.router)
     app.include_router(r_portal.router)
+
+    if cfg.glpi_configurado and not cfg.demo and os.environ.get("ITIER_GLPI_BRAND", "true").lower() != "false":
+        def _marca_glpi() -> None:
+            try:
+                with glpi_mod.cliente(cfg) as g:
+                    log.info("Marca de iTiers en GLPI: %s", g.aplicar_marca())
+            except Exception as e:  # noqa: BLE001 — la marca es cosmética: nunca debe frenar el arranque
+                log.warning("No se pudo aplicar la marca de iTiers en GLPI (%s). Se puede hacer con «itier-console-admin marca-glpi».", str(e)[:200])
+        threading.Thread(target=_marca_glpi, name="marca-glpi", daemon=True).start()
 
     log.info("Consola de iTiers lista (demo=%s, glpi=%s, zabbix=%s).",
              cfg.demo, cfg.glpi_configurado, cfg.zbx_configurado)

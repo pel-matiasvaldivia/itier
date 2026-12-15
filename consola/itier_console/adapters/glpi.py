@@ -14,7 +14,9 @@ cliente) y opera tickets. En modo demo devuelve fixtures.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -242,6 +244,24 @@ class GLPIClient:
 
     def _put(self, ruta: str, cuerpo: dict) -> Any:
         return self._req("PUT", ruta, cuerpo=cuerpo, ok=(200, 201)).json()
+
+    # -- marca ---------------------------------------------------------------
+
+    def aplicar_marca(self) -> str:
+        """Pone la marca de iTiers en la pantalla de ingreso de GLPI: CSS personalizado de la entidad RAÍZ, que GLPI aplica
+        a las páginas sin sesión. Idempotente y respetuoso: si ya hay CSS propio, se conserva y el de iTiers va aparte.
+        → 'aplicada' | 'ya estaba' | 'demo'. Requiere un usuario de servicio con permiso sobre la entidad raíz."""
+        if self.demo:
+            return "demo"
+        css = _MARCA_CSS.read_text(encoding="utf-8")
+        ent = self._get("/Entity/0")
+        actual = ent.get("custom_css_code") or ""
+        if _MARCA_ID in actual and str(ent.get("enable_custom_css")) == "1" and actual.count("/* /itiers-marca */") == 1 \
+                and css.strip() in actual:
+            return "ya estaba"
+        ajeno = _RE_MARCA.sub("", actual).strip()          # lo que haya puesto otra persona
+        self._put("/Entity/0", {"input": {"enable_custom_css": 1, "custom_css_code": (ajeno + "\n" if ajeno else "") + css}})
+        return "aplicada"
 
     # -- salud ---------------------------------------------------------------
 
@@ -837,6 +857,11 @@ class GLPIClient:
             if any(str(r.get("users_id")) == str(users_id) for r in self._asignados(ticket_id)):
                 return                              # se asignó entre tanto
             raise
+
+
+_MARCA_CSS = Path(__file__).resolve().parent.parent / "deploy_templates" / "glpi-marca.css"
+_MARCA_ID = "/* itiers-marca v1 */"
+_RE_MARCA = re.compile(r"/\* itiers-marca v\d+ \*/.*?/\* /itiers-marca \*/\s*", re.S)
 
 
 def cliente(cfg) -> GLPIClient:

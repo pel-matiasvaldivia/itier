@@ -535,3 +535,12 @@ Mesh muestra por defecto «MeshCentral». La imagen de iTiers lo reemplaza (acti
 - Las imágenes salen de `docs/brand` con `deploy/meshcentral/brand/generar.js` (`NODE_PATH=$(npm root -g) node generar.js`) y viajan dentro de la imagen de Mesh.
 
 Para aplicarlo hay que **bajar la imagen nueva**: el CI la publica al cambiar `deploy/meshcentral/**`. En el VPS: `docker compose pull meshcentral && docker compose up -d meshcentral`, y recargar el navegador (Ctrl+F5: las imágenes se cachean). Si usás una rama, fijá su tag en `MESHCENTRAL_IMAGE`.
+
+### Marca iTiers también en GLPI
+
+La consola pone sola la marca en la pantalla de ingreso de GLPI al arrancar (si tiene configurados `ITIER_GLPI_URL` y los tokens): carga un **CSS personalizado en la entidad raíz** con el logo de iTiers, «tu aliado en tecnología» y el mismo fondo oscuro de Mesh. Es idempotente, conserva cualquier CSS propio que ya hubiera y se puede apagar con `ITIER_GLPI_BRAND=false` en el `.env`.
+
+- **Ver el resultado:** `docker compose logs consola | grep "Marca de iTiers"` → `aplicada` o `ya estaba`. Después recargá `itsm.itiers.io` con Ctrl+F5.
+- **A mano:** `docker compose exec consola itier-console-admin marca-glpi`.
+- **Si dice «No se pudo aplicar»:** el usuario del token (`ITIER_GLPI_USER_TOKEN`) necesita permiso para editar la entidad raíz (perfil Super-Admin). Si no, pegá a mano el contenido de `consola/itier_console/deploy_templates/glpi-marca.css` en *Administración → Entidades → Entidad raíz → Personalización → CSS personalizado* y activalo.
+- **Alcance:** cambia el logo y el fondo de las páginas sin sesión (ingreso). El resto de GLPI queda como está.

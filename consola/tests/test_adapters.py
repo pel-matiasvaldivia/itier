@@ -1026,6 +1026,45 @@ except Exception as _e:  # noqa: BLE001
 finally:
     httpx.post = _real_post
 check("IMAP Microsoft 365: un secreto vencido se explica", _ok)
+# ── Marca de iTiers en GLPI (CSS personalizado de la entidad raíz → pantalla de ingreso) ──────────────
+_ENT = {"custom_css_code": "", "enable_custom_css": 0}
+_puts = []
+
+
+def _h_marca(req):
+    _p = req.url.path
+    if _p.endswith("/initSession"):
+        return httpx.Response(200, json={"session_token": "SESS"})
+    if _p.endswith("/killSession"):
+        return httpx.Response(200, json={})
+    if _p.endswith("/Entity/0") and req.method == "GET":
+        return httpx.Response(200, json=dict(_ENT))
+    if _p.endswith("/Entity/0") and req.method == "PUT":
+        _b = json.loads(req.content)
+        _puts.append(_b)
+        _ENT.update(_b["input"])
+        return httpx.Response(200, json=[{"0": True}])
+    return httpx.Response(404, json={})
+
+
+httpx.Client = lambda *a, **k: _real_Client(*a, **{**k, "transport": httpx.MockTransport(_h_marca)})  # type: ignore[assignment]
+glpi_mod._SESIONES.vaciar()
+with glpi_mod.cliente(cfg) as g:
+    check("marca GLPI: la primera vez se aplica", g.aplicar_marca() == "aplicada")
+    _cod = _puts[0]["input"]["custom_css_code"] if _puts else ""
+    check("marca GLPI: activa el CSS de la entidad raíz con la marca y el logo embebido",
+          bool(_puts) and _puts[0]["input"]["enable_custom_css"] == 1 and "/* itiers-marca v1 */" in _cod
+          and "data:image/svg+xml;base64," in _cod and "tu aliado en tecnología" in _cod and ".glpi-logo" in _cod)
+    check("marca GLPI: la segunda vez no vuelve a escribir (idempotente)", g.aplicar_marca() == "ya estaba" and len(_puts) == 1)
+    _ENT.update({"custom_css_code": ".mio { color: red }", "enable_custom_css": 1})
+    g.aplicar_marca()
+    check("marca GLPI: conserva el CSS propio que ya había", _puts[-1]["input"]["custom_css_code"].startswith(".mio { color: red }")
+          and "/* itiers-marca v1 */" in _puts[-1]["input"]["custom_css_code"])
+    _ENT.update({"custom_css_code": "/* itiers-marca v0 */ .viejo{} /* /itiers-marca */\n.otro{}", "enable_custom_css": 1})
+    g.aplicar_marca()
+    _fin = _puts[-1]["input"]["custom_css_code"]
+    check("marca GLPI: reemplaza una versión vieja sin duplicarla", ".viejo" not in _fin and ".otro{}" in _fin and _fin.count("/* itiers-marca v1 */") == 1)
+
 httpx.Client = _real_Client  # type: ignore[assignment]
 print("\nRESULTADO:", "TODO OK" if not fails else f"{len(fails)} FALLAS: {fails}")
 sys.exit(1 if fails else 0)

@@ -99,6 +99,17 @@ def _cmd_list(conn, _args) -> None:
               f"{'baja' if f['disabled'] else 'activo':10} {f['last_login'] or '—'}")
 
 
+def _cmd_marca_glpi(_conn, _args) -> None:
+    from .adapters import AdapterError, glpi as glpi_mod
+    from .config import Config
+    cfg = Config.from_env()
+    try:
+        with glpi_mod.cliente(cfg) as g:
+            print("Marca de iTiers en GLPI:", g.aplicar_marca())
+    except AdapterError as e:
+        sys.exit(f"No se pudo aplicar la marca en GLPI: {e.detalle}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="itier-console-admin", description="Administración de operadores de la consola de iTiers.")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -128,6 +139,7 @@ def main() -> None:
     p.add_argument("--user", required=True)
 
     sub.add_parser("list", help="listar operadores")
+    sub.add_parser("marca-glpi", help="poner la marca de iTiers en la pantalla de ingreso de GLPI")
 
     args = parser.parse_args()
 
@@ -149,6 +161,8 @@ def main() -> None:
             _cmd_estado(conn, args, 0)
         elif args.cmd == "list":
             _cmd_list(conn, args)
+        elif args.cmd == "marca-glpi":
+            _cmd_marca_glpi(conn, args)
     finally:
         conn.close()
 
