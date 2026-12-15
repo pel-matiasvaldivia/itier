@@ -31,7 +31,9 @@ param(
   [switch]$SinZabbix,
   [switch]$SinGlpi,
   # No instala el icono "Solicitar ayuda" junto al reloj.
-  [switch]$SinAyuda
+  [switch]$SinAyuda,
+  # No configura la copia de seguridad (Kopia).
+  [switch]$SinBackup
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,6 +47,9 @@ $ZbxMsi     = "@@ZBX_MSI@@"
 $ReportUrl  = "@@URL_REPORTE@@"
 $AyudaUrl   = "@@AYUDA_URL@@"
 $PortalUrl  = "@@PORTAL_URL@@"
+$BackupUrl  = "@@BACKUP_URL@@"
+$KopiaUrl   = "@@KOPIA_URL@@"
+$KopiaSha   = "@@KOPIA_SHA256@@"
 $MeshUrl    = '@@MESH_URL@@'
 $MeshHost   = "@@MESH_HOST@@"
 $CloudflaredUrl = "@@CLOUDFLARED_URL@@"
@@ -240,9 +245,111 @@ try {
 }
 if ($MeshFallo -and -not $Detalle) { $Detalle = $MeshFallo }
 
+# --- Copia de seguridad (Kopia) -----------------------------------------------
+# Solo si el cliente tiene backup activo Y la consola sabe de donde bajar Kopia y su SHA256.
+# Pide a la consola credenciales PROPIAS de este equipo (el instalador solo lleva la clave de alta, no las del repositorio).
+function Instalar-Backup {
+  if ([string]::IsNullOrWhiteSpace($BackupUrl) -or [string]::IsNullOrWhiteSpace($KopiaUrl) -or [string]::IsNullOrWhiteSpace($KopiaSha)) { return }
+  $dirKopia = Join-Path $env:ProgramFiles "iTier\kopia"
+  $dirDatos = Join-Path $env:ProgramData "iTier\kopia"
+  $cfgRepo  = Join-Path $dirDatos "repository.config"
+  $exe      = Join-Path $dirKopia "kopia.exe"
+  New-Item -ItemType Directory -Force -Path $dirKopia, $dirDatos | Out-Null
+
+  # 1) Kopia: se descarga y se verifica la suma SHA256 antes de tocar nada.
+  if (-not (Test-Path $exe)) {
+    $zip = Join-Path $Tmp "kopia.zip"
+    Anotar "Backup: descargando Kopia"
+    Invoke-WebRequest -Uri $KopiaUrl -OutFile $zip -UseBasicParsing
+    $hash = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
+    if ($hash -ne $KopiaSha) { Remove-Item $zip -Force; throw "la suma SHA256 de Kopia no coincide (esperada $KopiaSha, recibida $hash): no se instala" }
+    $x = Join-Path $Tmp "kopia-x"
+    Expand-Archive -Path $zip -DestinationPath $x -Force
+    $bin = Get-ChildItem -Path $x -Filter "kopia.exe" -Recurse | Select-Object -First 1
+    if (-not $bin) { throw "el zip de Kopia no contiene kopia.exe" }
+    Copy-Item $bin.FullName $exe -Force
+  }
+
+  # 2) Alta del equipo en el servidor de backup (si todavia no esta conectado).
+  $nombre = ($env:COMPUTERNAME.ToLower() -replace "[^a-z0-9-]", "-").Trim("-")
+  $conectado = $false
+  if (Test-Path $cfgRepo) {
+    & $exe repository status --config-file $cfgRepo *> $null
+    $conectado = ($LASTEXITCODE -eq 0)
+  }
+  if (-not $conectado) {
+    Anotar "Backup: pidiendo credenciales de este equipo"
+    try {
+      $r = Invoke-RestMethod -Method Post -Uri $BackupUrl -ContentType "application/json" -Body (@{ equipo = $nombre } | ConvertTo-Json) -UseBasicParsing
+    } catch {
+      $cod = 0; try { $cod = [int]$_.Exception.Response.StatusCode } catch { }
+      if ($cod -eq 409) { throw "este equipo ya tenia backup dado de alta pero no esta conectado aqui: pida a soporte que renueve sus credenciales" }
+      throw ("no se pudo dar de alta el equipo en el servidor de backup: " + $_.Exception.Message)
+    }
+    # La clave viaja solo por variable de entorno del proceso (no por argumentos, que otros usuarios pueden ver).
+    $env:KOPIA_PASSWORD = $r.clave
+    try {
+      & $exe repository connect server --config-file $cfgRepo --url $r.url --server-cert-fingerprint $r.huella `
+        --override-username $r.usuario --override-hostname $r.host --no-use-keyring *>> $Log
+      if ($LASTEXITCODE -ne 0) { throw "kopia repository connect termino con codigo $LASTEXITCODE" }
+    } finally { Remove-Item Env:\KOPIA_PASSWORD -ErrorAction SilentlyContinue }
+  }
+  # La configuracion guarda la clave: solo SYSTEM y Administradores.
+  & icacls $dirDatos /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+
+  # 3) Script de copia: instantanea VSS (archivos abiertos), ruta constante, y limpieza al final.
+  $script = Join-Path $dirDatos "backup.ps1"
+  $contenido = @'
+$ErrorActionPreference = "Stop"
+$exe = Join-Path $env:ProgramFiles "iTier\kopia\kopia.exe"
+$cfg = Join-Path $env:ProgramData "iTier\kopia\repository.config"
+$log = Join-Path $env:ProgramData "iTier\backup.log"
+$enlace = Join-Path $env:ProgramData "iTier\vss\C"
+function Anotar([string]$t) { Add-Content -Path $log -Value ("{0} {1}" -f (Get-Date -Format "s"), $t) }
+if ((Test-Path $log) -and ((Get-Item $log).Length -gt 5MB)) { Move-Item $log "$log.1" -Force }
+New-Item -ItemType Directory -Force -Path (Split-Path $enlace) | Out-Null
+if (Test-Path $enlace) { cmd /c rmdir "$enlace" | Out-Null }
+$sombra = $null; $origen = "C:\Users"
+try {
+  $r = (Get-WmiObject -List Win32_ShadowCopy).Create("C:\", "ClientAccessible")
+  if ($r.ReturnValue -eq 0) {
+    $sombra = Get-WmiObject Win32_ShadowCopy | Where-Object { $_.ID -eq $r.ShadowID }
+    cmd /c mklink /d "$enlace" ($sombra.DeviceObject + "\") | Out-Null
+    if (Test-Path (Join-Path $enlace "Users")) { $origen = Join-Path $enlace "Users" }
+  }
+  if ($origen -eq "C:\Users") { Anotar "VSS no disponible: copia directa de C:\Users (los archivos abiertos pueden saltearse)" }
+  Anotar "Iniciando copia de $origen"
+  & $exe snapshot create $origen --config-file $cfg *>> $log
+  $codigo = $LASTEXITCODE
+  Anotar "Fin de la copia (codigo $codigo)"
+  exit $codigo
+} finally {
+  if (Test-Path $enlace) { cmd /c rmdir "$enlace" | Out-Null }
+  if ($sombra) { try { $sombra.Delete() } catch { } }
+}
+'@
+  Set-Content -Path $script -Value $contenido -Encoding ASCII
+
+  # 4) Tarea programada diaria como SYSTEM (si el equipo estaba apagado, corre al encenderse).
+  $accion = New-ScheduledTaskAction -Execute "powershell.exe" -Argument ('-NoProfile -ExecutionPolicy Bypass -File "' + $script + '"')
+  $disparo = New-ScheduledTaskTrigger -Daily -At "01:00" -RandomDelay (New-TimeSpan -Hours 2)
+  $cuenta = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+  $ajustes = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 12)
+  Register-ScheduledTask -TaskName "iTier-Backup" -Action $accion -Trigger $disparo -Principal $cuenta -Settings $ajustes -Force | Out-Null
+  Anotar "Backup: configurado (tarea iTier-Backup, diaria)"
+}
+
+
 # El icono "Solicitar ayuda" no depende de que el resto haya salido bien.
 if (-not $SinAyuda -and -not [string]::IsNullOrWhiteSpace($AyudaUrl)) {
   try { Instalar-Ayuda } catch { Anotar ("Aviso: no se pudo instalar el icono de ayuda: " + $_.Exception.Message) }
+}
+
+# El backup tampoco bloquea al resto: si falla, queda anotado y se puede reintentar corriendo el instalador de nuevo.
+if (-not $SinBackup -and -not [string]::IsNullOrWhiteSpace($BackupUrl)) {
+  New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
+  try { Instalar-Backup } catch { Anotar ("Aviso: backup no configurado: " + $_.Exception.Message) }
+  Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 }
 
 # --- Rol central: tunel a Zabbix (cloudflared) + acceso desde la LAN ---------

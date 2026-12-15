@@ -25,6 +25,8 @@ os.environ.update(
     ITIER_LOG_LEVEL="WARNING",
     ITIER_WA_HOOK_TOKEN="tok-wa-secreto-123",
     ITIER_SOPORTE_EMAIL="soporte@pymesenlinea.com.ar",
+    ITIER_KOPIA_WIN_URL="https://kopia.example/kopia-windows-x64.zip",
+    ITIER_KOPIA_WIN_SHA256="ab" * 32,
 )
 
 import pyotp  # noqa: E402
@@ -470,6 +472,39 @@ for _i in range(8):
     _codes.append(_pub.post(f"/ayuda/{_clave}", data={**_datos, "csrf": csrf_de(_fx.text)}).status_code)
 check("ayuda B: limita los pedidos seguidos desde una misma IP (429)", 429 in _codes and _codes[0] == 200, _codes)
 _ayuda.reiniciar_limites()
+
+# ── Backup con Kopia (B2): activación, alta pública de equipos e instalador ───────────────
+from itier_console.services import ayuda as _ay2  # noqa: E402
+_ay2.reiniciar_limites()
+_ps_antes = c.get("/clientes/prueba-srl/instaladores/windows.ps1").text
+check("backup: sin activar, el instalador no lleva el módulo de backup", 'BackupUrl  = ""' in _ps_antes)
+_pi = c.get(INST)
+check("backup: Instaladores ofrece activar", "Activar backup para este cliente" in _pi.text)
+_pe = TestClient(app, follow_redirects=True)
+check("backup: una clave inventada da 404", _pe.post("/backup/inventada/enrolar", json={"equipo": "pc-01"}).status_code == 404)
+check("backup: activar sin CSRF no hace nada", "backup activo" not in c.post("/clientes/prueba-srl/backup/activar", data={"csrf": "x"}).text.lower())
+_r = c.post("/clientes/prueba-srl/backup/activar", data={"csrf": csrf_de(_pi.text)})
+check("backup: activar deja el cliente activo", "Backup activado" in _r.text and "<strong>activo</strong>" in _r.text, _r.text[-300:])
+_ps = c.get("/clientes/prueba-srl/instaladores/windows.ps1").text
+_mb = re.search(r'\$BackupUrl  = "([^"]*)"', _ps)
+check("backup: el instalador lleva la URL de alta, la de Kopia y su SHA256", bool(_mb and "/backup/" in _mb.group(1))
+      and "kopia-windows-x64.zip" in _ps and ("ab" * 32) in _ps and "Instalar-Backup" in _ps)
+_ps.encode("ascii")
+check("backup: el instalador del rol central no lleva backup", 'BackupUrl  = ""' in c.get("/clientes/prueba-srl/instaladores/windows.ps1?rol=central").text
+      or "Falta" in c.get("/clientes/prueba-srl/instaladores/windows.ps1?rol=central").text)
+_ruta = _mb.group(1).split("://", 1)[1].split("/", 1)[1] if _mb else "backup/x/enrolar"
+_e = _pe.post("/" + _ruta, json={"equipo": "PC Ventas_01"})
+check("backup: el equipo recibe credenciales propias (sin cache)", _e.status_code == 200 and set(_e.json()) == {"url", "huella", "usuario", "host", "clave"}
+      and _e.headers.get("cache-control") == "no-store", _e.text)
+check("backup: JSON inválido da 400", _pe.post("/" + _ruta, content=b"{no", headers={"content-type": "application/json"}).status_code == 400)
+_ay2.reiniciar_limites()
+_cod = [_pe.post("/" + _ruta, json={"equipo": f"pc-{i}"}).status_code for i in range(14)]
+check("backup: limita los pedidos seguidos desde una IP (429)", 429 in _cod and _cod[0] == 200, _cod)
+_ay2.reiniciar_limites()
+_pi = c.get(INST)
+c.post("/clientes/prueba-srl/backup/rotar", data={"csrf": csrf_de(_pi.text)})
+check("backup: rotar invalida la clave vieja", _pe.post("/" + _ruta, json={"equipo": "pc-zz"}).status_code == 404)
+_ay2.reiniciar_limites()
 
 # El instalador de Windows lleva el ícono de ayuda con la clave del cliente.
 _ps1 = c.get("/clientes/prueba-srl/instaladores/windows.ps1")

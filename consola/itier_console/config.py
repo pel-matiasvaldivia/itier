@@ -93,6 +93,13 @@ class Config:
     mesh_url: str | None = None          # https://itier-mesh.<dominio> (MeshCentral, soporte remoto)
     mesh_user: str | None = None
     mesh_password: str | None = None
+    # Servidor de backup (deploy/backup, ADR-0012): API de administración, su token y la huella del certificado que la consola fija.
+    backup_url: str | None = None
+    backup_token: str | None = None
+    backup_fp: str | None = None
+    kopia_win_url: str = ""       # zip oficial de Kopia para Windows x64 (ITIER_KOPIA_WIN_URL)
+    kopia_win_sha256: str = ""    # su suma SHA256: el instalador NO instala Kopia sin ella
+    backup_max_equipos: int = 500
     alerta_disco_pct: int = 90             # alerta cuando un disco supera este % de uso
     zbx_soporte_grupo: str = "iTier Soporte"  # grupo de usuarios de Zabbix con acceso a los hosts de los clientes
     zbx_public_url: str | None = None      # URL pública de la web de Zabbix (solo para mostrarla en el correo de bienvenida)
@@ -196,6 +203,12 @@ class Config:
             mesh_url=(os.environ.get("ITIER_MESH_URL") or "").rstrip("/") or ("https://itier-mesh.demo.example" if demo else None),
             mesh_user=os.environ.get("ITIER_MESH_USER") or None,
             mesh_password=os.environ.get("ITIER_MESH_PASSWORD") or None,
+            backup_url=(os.environ.get("ITIER_BACKUP_URL") or "").rstrip("/") or None,
+            backup_token=os.environ.get("ITIER_BACKUP_TOKEN") or None,
+            backup_fp=(os.environ.get("ITIER_BACKUP_FP") or "").replace(":", "").strip().lower() or None,
+            kopia_win_url=os.environ.get("ITIER_KOPIA_WIN_URL") or "",
+            kopia_win_sha256=(os.environ.get("ITIER_KOPIA_WIN_SHA256") or "").strip().lower(),
+            backup_max_equipos=int(os.environ.get("ITIER_BACKUP_MAX_EQUIPOS", "500")),
             alerta_disco_pct=int(os.environ.get("ITIER_ALERTA_DISCO_PCT", "90")),
             zbx_soporte_grupo=(os.environ.get("ITIER_ZBX_SOPORTE_GROUP", "iTier Soporte") or "iTier Soporte").strip(),
             zbx_public_url=(os.environ.get("ITIER_ZBX_PUBLIC_URL") or "").rstrip("/") or None,
@@ -253,6 +266,16 @@ class Config:
     @property
     def wa_configurado(self) -> bool:
         return bool(self.wa_hook_token)
+
+    @property
+    def backup_enabled(self) -> bool:
+        return self.demo or bool(self.backup_url and self.backup_token and self.backup_fp)
+
+    @property
+    def kopia_win_listo(self) -> bool:
+        """El instalador solo lleva el módulo de backup si se sabe de dónde bajar Kopia Y cuál es su suma de control."""
+        import re
+        return bool(self.kopia_win_url.startswith("https://") and re.fullmatch(r"[0-9a-f]{64}", self.kopia_win_sha256))
 
     @property
     def mesh_enabled(self) -> bool:

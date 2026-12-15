@@ -351,7 +351,7 @@ def listar_equipos(conn: sqlite3.Connection, cid: int) -> list[dict]:
 
 
 def instalador_windows(cfg, cli: dict, formato: str = "cmd", url_reporte: str = "", rol: str = "equipo",
-                       url_ayuda: str = "", url_portal: str = "") -> str:
+                       url_ayuda: str = "", url_portal: str = "", url_backup: str = "") -> str:
     """Instalador para equipos Windows del cliente.
 
     formato='cmd' → un .cmd de DOBLE CLIC: pide elevación (UAC) una vez y después
@@ -377,6 +377,11 @@ def instalador_windows(cfg, cli: dict, formato: str = "cmd", url_reporte: str = 
     if cfg.mesh_enabled and cli.get("mesh_id"):   # soporte remoto (MeshCentral): agente del grupo del cliente
         mesh_url = mesh_adapter.url_agente_windows(cfg, cli["mesh_id"])
         mesh_host = cfg.mesh_url.split("://", 1)[-1].split("/")[0].split(":")[0]
+    # Backup: solo si el cliente lo tiene activo y se sabe de donde bajar Kopia y su SHA256 (sin suma, no se instala).
+    if not (url_backup and rol == "equipo" and cfg.kopia_win_listo):
+        url_backup, kopia_url, kopia_sha = "", "", ""
+    else:
+        kopia_url, kopia_sha = cfg.kopia_win_url, cfg.kopia_win_sha256
     plantilla = (_PLANTILLAS / "windows.ps1.tmpl").read_text(encoding="utf-8")
     if formato == "cmd":
         plantilla = (_PLANTILLAS / "windows.cmd.tmpl").read_text(encoding="utf-8") + plantilla
@@ -396,4 +401,7 @@ def instalador_windows(cfg, cli: dict, formato: str = "cmd", url_reporte: str = 
             .replace("@@URL_REPORTE@@", _seguro("URL de reporte", url_reporte))
             .replace("@@AYUDA_URL@@", _seguro("URL de ayuda", url_ayuda))
             .replace("@@PORTAL_URL@@", _seguro("URL del portal", url_portal))
+            .replace("@@BACKUP_URL@@", _seguro("URL de backup", url_backup))
+            .replace("@@KOPIA_URL@@", _seguro("URL de Kopia", kopia_url))
+            .replace("@@KOPIA_SHA256@@", _seguro("SHA256 de Kopia", kopia_sha))
             .replace("@@PROXY_IP@@", _seguro("IP del equipo central", cli.get("enrolado_ip") or "" if rol == "equipo" else "127.0.0.1")))

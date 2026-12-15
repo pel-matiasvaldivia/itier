@@ -291,6 +291,11 @@ services:
       ITIER_MESH_URL: ${ITIER_MESH_URL:-}
       ITIER_MESH_USER: ${ITIER_MESH_USER:-}
       ITIER_MESH_PASSWORD: ${ITIER_MESH_PASSWORD:-}
+      ITIER_BACKUP_URL: ${ITIER_BACKUP_URL:-}
+      ITIER_BACKUP_TOKEN: ${ITIER_BACKUP_TOKEN:-}
+      ITIER_BACKUP_FP: ${ITIER_BACKUP_FP:-}
+      ITIER_KOPIA_WIN_URL: ${ITIER_KOPIA_WIN_URL:-}
+      ITIER_KOPIA_WIN_SHA256: ${ITIER_KOPIA_WIN_SHA256:-}
       # Grupo de usuarios de Mesh (técnicos de soporte) con acceso a TODOS los equipos de
       # todos los clientes: la consola le comparte cada grupo de cliente que crea.
       ITIER_MESH_SUPPORT_GROUP: ${ITIER_MESH_SUPPORT_GROUP:-SOPORTE}

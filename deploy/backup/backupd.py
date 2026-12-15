@@ -31,6 +31,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
@@ -50,6 +51,11 @@ HOST_PUBLICO = os.environ.get("BACKUP_PUBLIC_HOST", "127.0.0.1")           # lo 
 PUERTO_BASE = int(os.environ.get("BACKUP_PORT_BASE", "51600"))
 MANTENIMIENTO_HORA = int(os.environ.get("BACKUP_MAINTENANCE_HOUR", "3"))   # hora local del mantenimiento diario
 RETENCION = {"latest": 10, "daily": 7, "weekly": 4, "monthly": 12}         # política global por defecto de cada repositorio
+# Exclusiones globales (sintaxis tipo .gitignore, relativas a cada carpeta respaldada): temporales, cachés, y las carpetas de OneDrive
+# (con «archivos a pedido» leerlas descargaría todo lo que está en la nube). Las decide el servidor: los equipos no pueden cambiarlas.
+IGNORAR = ["**/AppData/Local/Temp/", "**/AppData/Local/Microsoft/Windows/INetCache/", "**/AppData/Local/Packages/",
+           "**/AppData/Local/Google/Chrome/User Data/*/Cache/", "**/AppData/Local/Microsoft/Edge/User Data/*/Cache/",
+           "**/OneDrive*/", "**/NTUSER.DAT*", "**/Thumbs.db", "**/*.tmp", "**/$RECYCLE.BIN/"]
 S3 = {k: os.environ.get(k, "") for k in ("BACKUP_S3_BUCKET", "BACKUP_S3_ENDPOINT", "BACKUP_S3_ACCESS_KEY", "BACKUP_S3_SECRET_KEY",
                                          "BACKUP_S3_RETENTION_MODE", "BACKUP_S3_RETENTION_PERIOD")}
 
@@ -130,14 +136,17 @@ def huella(slug: str) -> str:
     return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
 
 
-def _esperar_puerto(puerto: int, segundos: int = 40) -> bool:
+def _esperar_servidor(puerto: int, cert: Path, segundos: int = 40) -> bool:
+    """Espera a que el servidor escuche Y a que el certificado generado esté escrito (Kopia abre el puerto antes de grabarlo)."""
     fin = time.time() + segundos
     while time.time() < fin:
         try:
             with socket.create_connection(("127.0.0.1", puerto), timeout=1):
-                return True
+                if cert.exists() and cert.stat().st_size > 0:
+                    return True
         except OSError:
-            time.sleep(0.5)
+            pass
+        time.sleep(0.3)
     return False
 
 
@@ -159,7 +168,7 @@ def iniciar_servidor(slug: str) -> None:
         salida = open(_ruta("logs", slug, "servidor.log"), "ab")
         _LOGS[slug] = salida
         _PROCS[slug] = subprocess.Popen(args, env=env, stdout=salida, stderr=subprocess.STDOUT)
-    if not _esperar_puerto(reg["puerto"]):
+    if not _esperar_servidor(reg["puerto"], cert):
         raise Error(500, f"el servidor de {slug} no arrancó (ver logs/{slug}/servidor.log)")
     log(f"servidor de repositorio de {slug} escuchando en el puerto {reg['puerto']}")
 
@@ -214,16 +223,24 @@ def crear_cliente(slug: str) -> dict:
             _acl_endurecer(slug)
             kopia(slug, "server", "user", "add", f"monitor@{slug}", "--user-password", s["monitor"])
             kopia(slug, "policy", "set", "--global", "--compression=zstd", f"--keep-latest={RETENCION['latest']}", f"--keep-daily={RETENCION['daily']}",
-                  f"--keep-weekly={RETENCION['weekly']}", f"--keep-monthly={RETENCION['monthly']}", "--keep-hourly=0", "--keep-annual=0")
+                  f"--keep-weekly={RETENCION['weekly']}", f"--keep-monthly={RETENCION['monthly']}", "--keep-hourly=0", "--keep-annual=0",
+                  *[f"--add-ignore={p}" for p in IGNORAR])
             reg[slug] = {"puerto": puerto, "creado": time.strftime("%Y-%m-%dT%H:%M:%S"), "equipos": {}, "mantenimiento": None}
             guardar_registro(reg)
             iniciar_servidor(slug)
             kopia(slug, "repository", "connect", "server", f"--url=https://127.0.0.1:{puerto}", f"--server-cert-fingerprint={huella(slug)}",
                   f"--override-username=monitor", f"--override-hostname={slug}", rol="monitor")
         except Exception:
-            # alta incompleta: no dejar un cliente a medias (sin registro no se considera creado)
+            # alta incompleta: no dejar un cliente a medias (permite reintentar el alta desde cero)
+            p = _PROCS.pop(slug, None)
+            if p and p.poll() is None:
+                p.terminate()
+                p.wait(timeout=10)
             reg.pop(slug, None)
             guardar_registro(reg)
+            for carpeta in ("repos", "cfg", "tls", "cache", "logs", "secretos"):
+                shutil.rmtree(_ruta(carpeta, slug), ignore_errors=True)
+            _ruta("secretos", f"{slug}.json").unlink(missing_ok=True)
             raise
     log(f"cliente {slug} creado (puerto {puerto})")
     return {"creado": True, "puerto": puerto, "huella": huella(slug), "clave_repo": s["clave_repo"],

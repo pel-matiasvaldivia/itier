@@ -108,3 +108,18 @@ aplica los **permisos endurecidos** (copias propias en `APPEND`, políticas prop
 para la consola, **revoca y renueva** claves, vence copias y hace el **mantenimiento diario**, y reinicia solos los servidores. Su API devuelve el **estado por equipo**
 (última copia, tamaño, fallos, equipos sin copias). Verificado con Kopia real por `deploy/backup/test_backupd.py` (34 comprobaciones). Ver `deploy/backup/README.md`.
 La **guarda cifrada de la clave** del repositorio en la consola queda para B3 (hoy se muestra una vez y se puede exportar).
+
+## B2 — Agente en Windows (implementado; **sin probar en Windows**)
+
+- **Activación** (operador, pantalla Instaladores → «Copias de seguridad»): la consola crea el repositorio del cliente en `backupd` y guarda su clave
+  cifrada (Fernet, como los demás secretos): es la custodia, sin ella no se restaura. Variables: `ITIER_BACKUP_URL/TOKEN/FP`.
+- **Consola → backupd**: HTTPS con **huella fijada**; la huella se compara tras el handshake y antes de mandar el token.
+- **Alta de equipos**: el instalador lleva una clave de alta por cliente (`backup_key`, rotable) y pide `POST /backup/{clave}/enrolar`. El equipo recibe
+  credenciales propias (`equipo@cliente`). La clave pública **solo crea equipos nuevos** (409 si existe): renovar lo hace el operador; límite por IP, por
+  cliente y `ITIER_BACKUP_MAX_EQUIPOS` (500).
+- **Instalador** (`windows.ps1.tmpl`, `Instalar-Backup`, `-SinBackup`): baja Kopia desde `ITIER_KOPIA_WIN_URL` y **verifica el SHA256**
+  (`ITIER_KOPIA_WIN_SHA256`; sin él el módulo no se incluye), conecta con la clave por variable de entorno, protege la carpeta con icacls, y registra la tarea
+  `iTier-Backup` (SYSTEM, diaria 01:00 + hasta 2 h aleatorias, `StartWhenAvailable`).
+- **Copia**: `backup.ps1` crea una instantánea VSS, la monta en `C:\ProgramData\iTier\vss\C` (ruta constante) y copia `…\Users`; si VSS falla, copia `C:\Users`
+  directo y lo anota. **No se usan acciones de Kopia** (un servidor con acciones sería un canal de ejecución remota hacia todos los equipos).
+- **Pendiente**: ejecutar `docs/11` en Windows real (VSS, ACL, tarea programada, tamaño de la primera copia) y B3 (pantalla de estado y alertas).

@@ -29,6 +29,7 @@ from .routes import agents as r_agents
 from .routes import activos as r_activos
 from .routes import audit as r_audit
 from .routes import ayuda as r_ayuda
+from .routes import backup as r_backup
 from .routes import canales as r_canales
 from .routes import clients as r_clients
 from .routes import curacion as r_curacion
@@ -169,6 +170,7 @@ def create_app() -> FastAPI:
     app.include_router(r_discovery.router)
     app.include_router(r_enrolamiento.router)
     app.include_router(r_ayuda.router)
+    app.include_router(r_backup.router)
     app.include_router(r_despliegue.router)
     app.include_router(r_equipos.router)
     app.include_router(r_usuarios.router)

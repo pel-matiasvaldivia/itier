@@ -74,6 +74,11 @@ CREATE TABLE IF NOT EXISTS clients (
     central_key     TEXT,
     -- Clave del formulario público «Solicitar ayuda» (se lleva en el instalador; rotativa).
     help_key        TEXT,
+    -- Backup (Kopia, ADR-0012): estado, clave con la que los equipos piden su alta, clave del repositorio CIFRADA (custodia) y puerto.
+    backup_estado   TEXT,
+    backup_key      TEXT,
+    backup_clave    TEXT,
+    backup_puerto   TEXT,
     mesh_id         TEXT      -- id corto del grupo de dispositivos del cliente en MeshCentral
 );
 
@@ -332,7 +337,7 @@ def _migrar(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN client_id INTEGER")
     ccols = {r["name"] for r in conn.execute("PRAGMA table_info(clients)").fetchall()}
     for col in ("mesh_token", "enrolado_at", "enrolado_host", "enrolado_ip", "enrolado_estado",
-                "glpi_rule_id", "zbx_action_id", "autoasig_detalle", "report_key", "central_key", "mesh_id", "help_key"):
+                "glpi_rule_id", "zbx_action_id", "autoasig_detalle", "report_key", "central_key", "mesh_id", "help_key", "backup_estado", "backup_key", "backup_clave", "backup_puerto"):
         if col not in ccols:
             conn.execute(f"ALTER TABLE clients ADD COLUMN {col} TEXT")
     for col in ("m365_tenant_id", "m365_estado", "m365_detalle", "m365_dominio", "m365_nombre", "m365_conectado_at", "m365_app_id", "m365_app_secret", "mesh_url", "mesh_user", "mesh_pass"):

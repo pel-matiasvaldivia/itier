@@ -107,6 +107,24 @@ try:
     r = kcli("pc1", "snapshot", "create", str(datos))
     check("el equipo hace su copia", r.returncode == 0, r.stderr[-200:])
 
+    print("== Exclusiones globales (como las ve un perfil de Windows)")
+    perfil = TMP / "Users" / "bob"
+    for d in ("Documents", "AppData/Local/Temp", "AppData/Local/Google/Chrome/User Data/Default/Cache", "OneDrive - Empresa", "AppData/Roaming/App"):
+        (perfil / d).mkdir(parents=True)
+        (perfil / d / "x.txt").write_text("x")
+    (perfil / "NTUSER.DAT").write_text("x"); (perfil / "Documents" / "uno.tmp").write_text("x"); (perfil / "Documents" / "bueno.docx").write_text("x")
+    r = kcli("pc1", "snapshot", "create", str(TMP / "Users"))
+    sid_u = json.loads(kcli("pc1", "snapshot", "list", "--json").stdout)
+    sid_u = [s for s in sid_u if s["source"]["path"].endswith("Users")][-1]["id"]
+    rest = TMP / "rest-users"
+    kcli("pc1", "snapshot", "restore", sid_u, str(rest))
+    hay = lambda rel: (rest / rel).exists()
+    check("se respaldan los documentos y la configuración de la aplicación",
+          hay("bob/Documents/bueno.docx") and hay("bob/AppData/Roaming/App/x.txt"))
+    check("se excluyen temporales, caché del navegador, OneDrive, NTUSER.DAT y *.tmp",
+          not hay("bob/AppData/Local/Temp") and not hay("bob/AppData/Local/Google/Chrome/User Data/Default/Cache") and not hay("bob/OneDrive - Empresa")
+          and not hay("bob/NTUSER.DAT") and not hay("bob/Documents/uno.tmp"), [str(p.relative_to(rest)) for p in rest.rglob("*")])
+
     print("== Equipo comprometido: permisos")
     sid = json.loads(kcli("pc1", "snapshot", "list", "--json").stdout)[-1]["id"]
     r = kcli("pc1", "snapshot", "delete", sid, "--delete")
@@ -123,9 +141,9 @@ try:
     cod, pc2 = api("POST", "/clientes/clientea/equipos", {"equipo": "pc2"})
     cod, st = api("GET", "/clientes/clientea/estado")
     e1 = st["equipos"].get("pc1", {})
-    check("estado: pc1 con su carpeta, tamaño, sin fallos y copia reciente",
-          cod == 200 and len(e1.get("carpetas", [])) == 1 and e1["carpetas"][0]["bytes"] > 500000 and e1["carpetas"][0]["fallidos"] == 0
-          and e1["horas_desde_ultimo"] is not None and e1["horas_desde_ultimo"] < 1, st)
+    check("estado: pc1 con sus carpetas, tamaño, sin fallos y copia reciente",
+          cod == 200 and len(e1.get("carpetas", [])) == 2 and max(c["bytes"] for c in e1["carpetas"]) > 500000
+          and all(c["fallidos"] == 0 for c in e1["carpetas"]) and e1["horas_desde_ultimo"] is not None and e1["horas_desde_ultimo"] < 1, st)
     check("estado: pc2 figura SIN copias (para alertar)", st["sin_copias"] == ["pc2"], st)
 
     print("== Mantenimiento")

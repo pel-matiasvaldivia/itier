@@ -1065,6 +1065,53 @@ with glpi_mod.cliente(cfg) as g:
     _fin = _puts[-1]["input"]["custom_css_code"]
     check("marca GLPI: reemplaza una versión vieja sin duplicarla", ".viejo" not in _fin and ".otro{}" in _fin and _fin.count("/* itiers-marca v1 */") == 1)
 
+# ── Backup: HTTPS con huella fijada (el token no sale si el certificado no es el esperado) ────────────────────
+import hashlib, http.server, ssl, subprocess, tempfile, threading  # noqa: E402
+from itier_console.adapters import AdapterError as _AE  # noqa: E402
+from itier_console.adapters import backup as _bk  # noqa: E402
+from itier_console.config import Config  # noqa: E402
+
+_d = tempfile.mkdtemp()
+subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=x", "-keyout", _d + "/k", "-out", _d + "/c"],
+               check=True, capture_output=True)
+_fp = hashlib.sha256(ssl.PEM_cert_to_DER_cert(open(_d + "/c").read())).hexdigest()
+_vistos: list = []
+
+
+class _H(http.server.BaseHTTPRequestHandler):
+    def do_PUT(self):
+        _vistos.append(self.headers.get("Authorization"))
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(b'{"creado": true, "puerto": 51600, "huella": "aa", "clave_repo": "k"}')
+
+    def log_message(self, *a): pass
+
+
+_srv = http.server.HTTPServer(("127.0.0.1", 0), _H)
+_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); _ctx.load_cert_chain(_d + "/c", _d + "/k")
+_srv.socket = _ctx.wrap_socket(_srv.socket, server_side=True)
+threading.Thread(target=_srv.serve_forever, daemon=True).start()
+_url = f"https://127.0.0.1:{_srv.server_address[1]}"
+
+
+def _cfg_bk(fp):
+    import dataclasses
+    return dataclasses.replace(Config.from_env(), demo=False, backup_url=_url, backup_token="TOK-SECRETO", backup_fp=fp)
+
+
+with _bk.cliente(_cfg_bk(_fp)) as _b:
+    _r = _b.crear_cliente("acme")
+check("backup: con la huella correcta habla con el servidor y manda el token", _r.get("puerto") == 51600 and _vistos == ["Bearer TOK-SECRETO"], (_r, _vistos))
+_vistos.clear()
+try:
+    with _bk.cliente(_cfg_bk("0" * 64)) as _b:
+        _b.crear_cliente("acme")
+    _ok = False
+except _AE as e:
+    _ok = "huella" in e.detalle
+check("backup: con otra huella NO manda nada (ni el token)", _ok and _vistos == [], _vistos)
+_srv.shutdown()
+
 httpx.Client = _real_Client  # type: ignore[assignment]
 print("\nRESULTADO:", "TODO OK" if not fails else f"{len(fails)} FALLAS: {fails}")
 sys.exit(1 if fails else 0)

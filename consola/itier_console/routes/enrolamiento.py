@@ -31,7 +31,7 @@ from .. import audit, security
 from ..deps import flash, get_db, render, require_permiso
 from ..adapters import glpi as glpi_mod, mesh as mesh_mod, zabbix as zbx_mod
 from ..deps import templates
-from ..services import ServiceError, ayuda as ayuda_svc, correo, enrolamiento, mesh_cliente as mesh_propio, onboarding
+from ..services import ServiceError, ayuda as ayuda_svc, backup as backup_svc, correo, enrolamiento, mesh_cliente as mesh_propio, onboarding
 
 router = APIRouter()
 
@@ -54,6 +54,11 @@ def _url_reporte_equipos(request: Request, conn: sqlite3.Connection, cli: dict, 
 
 def _url_ayuda(request: Request, conn: sqlite3.Connection, cli: dict) -> str:
     return f"{_base_publica(request)}/ayuda/{ayuda_svc.clave_ayuda(conn, cli)}"
+
+
+def _url_backup(request: Request, cli: dict) -> str:
+    from ..services import backup as backup_svc
+    return f"{_base_publica(request)}/backup/{cli['backup_key']}/enrolar" if backup_svc.activo(cli) else ""
 
 
 def _mesh_en_linea(cfg, cli: dict) -> tuple[dict, str]:
@@ -138,6 +143,7 @@ def pagina(request: Request, slug: str, user: dict = Depends(require_permiso("in
         tunel_ok=enrolamiento.tunel_configurado(cfg), glpi_url=cfg.public_glpi_url or '', tunel_host=cfg.zbx_tunnel_hostname, smtp=correo.configurado(cfg),
         enlace_equipos=enlace_equipos, mailto=mailto, equipos_dias=cfg.equipos_ttl_h // 24,
         ayuda_url=_url_ayuda(request, conn, cli), portal_url=_base_publica(request),
+        bk_ok=cfg.backup_enabled, bk_activo=backup_svc.activo(cli), bk_kopia=cfg.kopia_win_listo,
     )
 
 
@@ -264,7 +270,7 @@ def bajar_windows(request: Request, slug: str, ext: str, rol: str = "equipo",
         script = enrolamiento.instalador_windows(
             request.app.state.cfg, cli, formato=ext, rol=rol,
             url_reporte=_url_reporte_equipos(request, conn, cli, rol), url_ayuda=_url_ayuda(request, conn, cli),
-            url_portal=_base_publica(request))
+            url_portal=_base_publica(request), url_backup=_url_backup(request, cli))
     except ServiceError as e:
         flash(request, e.mensaje, "error")
         return RedirectResponse(f"/clientes/{slug}/instaladores", status_code=303)
@@ -320,7 +326,7 @@ def descargar_instalador(request: Request, token: str, conn: sqlite3.Connection 
     try:
         script = enrolamiento.instalador_windows(
             request.app.state.cfg, cli, formato="cmd", url_reporte=_url_reporte_equipos(request, conn, cli),
-            url_ayuda=_url_ayuda(request, conn, cli), url_portal=_base_publica(request))
+            url_ayuda=_url_ayuda(request, conn, cli), url_portal=_base_publica(request), url_backup=_url_backup(request, cli))
     except ServiceError:
         return PlainTextResponse("Enlace invalido o vencido.\n", status_code=404, headers=_NO_CACHE)
     return _descarga(script, f"itier-{cli['slug']}-instalar.cmd")
@@ -335,7 +341,7 @@ def descargar_instalador_ps1(request: Request, token: str, conn: sqlite3.Connect
     try:
         script = enrolamiento.instalador_windows(
             request.app.state.cfg, cli, formato="ps1", url_reporte=_url_reporte_equipos(request, conn, cli),
-            url_ayuda=_url_ayuda(request, conn, cli), url_portal=_base_publica(request))
+            url_ayuda=_url_ayuda(request, conn, cli), url_portal=_base_publica(request), url_backup=_url_backup(request, cli))
     except ServiceError:
         return PlainTextResponse("Enlace invalido o vencido.\n", status_code=404, headers=_NO_CACHE)
     return PlainTextResponse(script, headers=_NO_CACHE)
