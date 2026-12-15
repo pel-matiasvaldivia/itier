@@ -57,6 +57,20 @@ if [ -n "$SIGNJOB" ]; then
   SIGN_LINE="\"externalSignJob\": \"$SIGNJOB\","
 fi
 
+# Administradores que pueden gestionar TODOS los grupos de dispositivos (incluidos los que crea la cuenta de servicio de la
+# consola: itier-api). Sin esto, un administrador de sitio NO tiene derechos sobre esos grupos y no puede agregarles usuarios
+# ni asignar equipos. Lista de nombres de usuario de Mesh separados por comas o espacios; deben ser administradores completos.
+MANAGE_LINE=""
+MANAGE_JSON=""
+for u in ${MESH_MANAGE_ALL_GROUPS//,/ }; do
+  if ! [[ "$u" =~ ^[A-Za-z0-9._@-]{1,64}$ ]]; then
+    echo "[iTiers] ERROR: MESH_MANAGE_ALL_GROUPS inválido ('$u')" >&2
+    exit 1
+  fi
+  MANAGE_JSON+="${MANAGE_JSON:+, }\"user//${u,,}\""
+done
+[ -n "$MANAGE_JSON" ] && MANAGE_LINE="\"managealldevicegroups\": [$MANAGE_JSON],"
+
 mkdir -p "$(dirname "$CONFIG_FILE")"
 cat > "$CONFIG_FILE" <<JSON
 {
@@ -74,6 +88,7 @@ cat > "$CONFIG_FILE" <<JSON
     "WebRTC": $WEBRTC,
     $FRAME_LINE
     $SIGN_LINE
+    $MANAGE_LINE
     "plugins": { "enabled": false }
   },
   "domains": {
@@ -86,7 +101,7 @@ cat > "$CONFIG_FILE" <<JSON
   }
 }
 JSON
-echo "[iTiers] config escrita: host=$HOST puerto=4430 (público 443, TLS lo termina Cloudflare) cuentasNuevas=$NUEVAS webrtc=$WEBRTC embeber=${FRAME_JSON:-no}"
+echo "[iTiers] config escrita: host=$HOST puerto=4430 (público 443, TLS lo termina Cloudflare) cuentasNuevas=$NUEVAS webrtc=$WEBRTC embeber=${FRAME_JSON:-no} adminGrupos=${MANAGE_JSON:-no}"
 
 export DYNAMIC_CONFIG=false   # el entrypoint oficial deja esta config tal cual
 exec /bin/bash /opt/meshcentral/entrypoint.sh "$@"

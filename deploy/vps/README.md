@@ -509,3 +509,20 @@ Los agentes del stack viejo siguen en `pymesenlinea.com.ar`. Cada hostname es un
 4. **Alcance:** la firma cubre el agente de Mesh. El GLPI Agent y el Zabbix Agent ya vienen firmados por sus proyectos.
 
 **Mientras tanto**, en un equipo de prueba: *Seguridad de Windows → Control de aplicaciones y navegador → Smart App Control → Desactivado* (no se puede volver a activar sin reinstalar). En equipos de clientes con WDAC/AppLocker hay que permitir `meshagent.exe` por hash o editor.
+
+## Asignar usuarios o equipos a un grupo de Mesh («Permiso denegado»)
+
+**Síntoma:** en MeshCentral podés crear un usuario, pero no podés agregarlo a un grupo de dispositivos ni darle un equipo puntual.
+
+**Causa:** los grupos de dispositivos de cada cliente los crea la cuenta de servicio de la consola (`itier-api`) y son suyos. En Mesh, **agregar usuarios a un grupo o a un equipo exige el derecho «Administrar usuarios» sobre ese grupo**, y un administrador de sitio **no lo tiene automáticamente** sobre grupos ajenos. Los técnicos del grupo de usuarios `SOPORTE` reciben los derechos de soporte (escritorio, terminal, archivos…) **sin** «Administrar usuarios», a propósito.
+
+**Solución:** declarar qué administradores gestionan todos los grupos, en el `.env`:
+```
+MESH_MANAGE_ALL_GROUPS=tu_usuario_de_mesh        # varios, separados por comas; tienen que ser administradores completos
+```
+y reiniciar Mesh: `docker compose up -d meshcentral`. El log debe mostrar `adminGrupos="user//tu_usuario_de_mesh"`. Después cerrá sesión y volvé a entrar en Mesh.
+
+**Cómo dar acceso limitado a una persona** (por ejemplo, un técnico del cliente):
+- **A un grupo de equipos (un cliente):** *Mis dispositivos* → el grupo → pestaña/botón de usuarios → agregar el usuario con los derechos que correspondan (por ejemplo, control remoto sí, administrar usuarios no).
+- **A un solo equipo:** abrí el equipo → agregar usuario al dispositivo → marcá los derechos.
+- **No lo pongas en el grupo de usuarios `SOPORTE`** si solo debe ver un cliente: ese grupo tiene acceso a **todos** los clientes.
