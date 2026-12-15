@@ -130,3 +130,9 @@ La **guarda cifrada de la clave** del repositorio en la consola queda para B3 (h
 - **Alertas**: un vigía (cada hora, no corre en demo) lee `estado` de cada cliente con backup. Un equipo atrasado o que nunca copió (pasadas 48 h del alta) abre **una** alerta (`backup_alertas`) con ticket en GLPI (prioridad media) y push; cuando vuelve a copiar, se cierra y se deja un seguimiento en el ticket. `backupd` ahora devuelve `altas` (fecha de alta por equipo) para distinguir «nuevo» de «nunca copió».
 - **Custodia de la clave**: se muestra solo por POST con CSRF, sin caché, y cada vista queda en la auditoría (`backup.clave_repositorio.vista`). Guardarla fuera de la consola es obligatorio: si se pierde `ITIER_CONSOLE_SECRET` no se puede descifrar.
 - **Pendiente**: informe mensual por cliente (PDF/correo), renovación de credenciales de un equipo desde la pantalla, restauración guiada (B4).
+
+## B4 — Reinstalar y restaurar (implementado; **sin probar en Windows**)
+
+- **Reinstalación autorizada**: un equipo ya dado de alta no puede volver a pedir credenciales (409). El operador pulsa «Reinstalar» en la pantalla de backup: el equipo puede renovar **una vez durante 24 h** (tabla `backup_reinstalar`, auditado). Las credenciales viejas dejan de servir. Sigue sin haber renovación con solo la clave pública.
+- **Restauración**: el instalador deja `restaurar.ps1` junto a Kopia; trae la última copia (o un perfil) a `C:\Restauracion-iTier` sin pisar nada. El equipo puede leer sus propias copias (ACL `APPEND` incluye lectura).
+- Procedimiento completo y casos especiales (otro nombre, equipo robado, consola perdida): `docs/12-reinstalar-y-restaurar.md`.

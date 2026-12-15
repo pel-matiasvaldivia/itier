@@ -15,7 +15,7 @@ import re
 import secrets
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .. import audit
 from ..adapters import AdapterError
@@ -106,10 +106,20 @@ def enrolar_equipo(conn: sqlite3.Connection, cfg, clave: str, equipo: str, ip: s
         with backup_adapter.cliente(cfg) as b:
             if b.cantidad_equipos(cli["slug"]) >= cfg.backup_max_equipos:
                 raise ServiceError("Se alcanzó el máximo de equipos con backup para este cliente.")
-            r = b.agregar_equipo(cli["slug"], nombre)
+            try:
+                r = b.agregar_equipo(cli["slug"], nombre)
+            except AdapterError as e:
+                if "409" not in e.detalle[:5]:
+                    raise
+                # Ya existía: solo se renueva si el operador autorizó la reinstalación de ESTE equipo (una vez, con vencimiento).
+                if not _reinstalacion_vigente(conn, cli["id"], nombre):
+                    raise ServiceError("Ese equipo ya tiene backup configurado. Pedile a soporte que autorice la reinstalación.") from e
+                r = b.agregar_equipo(cli["slug"], nombre, renovar=True)
+                conn.execute("DELETE FROM backup_reinstalar WHERE client_id=? AND equipo=?", (cli["id"], nombre))
+                conn.commit()
+                audit.registrar(conn, f"equipo:{nombre}", "backup.equipo.reenrolado", {"cliente": cli["nombre"], "equipo": nombre, "ip": ip})
+                return r
     except AdapterError as e:
-        if "409" in e.detalle[:5]:
-            raise ServiceError("Ese equipo ya tiene backup configurado. Pedile a soporte que renueve sus credenciales.") from e
         raise ServiceError("El servidor de backup no está disponible.") from e
     audit.registrar(conn, f"equipo:{nombre}", "backup.equipo.enrolado", {"cliente": cli["nombre"], "equipo": nombre, "ip": ip})
     return r
@@ -252,3 +262,31 @@ def mantenimiento(conn: sqlite3.Connection, cfg, actor: str, cli: dict) -> None:
 
 def alertas_abiertas(conn: sqlite3.Connection, client_id: int) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM backup_alertas WHERE client_id=? AND fin IS NULL ORDER BY inicio", (client_id,))]
+
+
+# ── Reinstalación de un equipo (B4) ──────────────────────────────────────────────────────────────
+
+HORAS_REINSTALACION = 24
+
+
+def _reinstalacion_vigente(conn: sqlite3.Connection, client_id: int, equipo: str) -> bool:
+    r = conn.execute("SELECT vence FROM backup_reinstalar WHERE client_id=? AND equipo=?", (client_id, equipo)).fetchone()
+    return bool(r and r["vence"] > datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+
+def autorizar_reinstalacion(conn: sqlite3.Connection, actor: str, cli: dict, equipo: str) -> str:
+    """El operador deja que ESTE equipo vuelva a darse de alta (credenciales nuevas, las viejas dejan de servir) durante 24 h, una vez."""
+    equipo = limpiar_equipo(equipo)
+    if not _EQUIPO_RE.fullmatch(equipo):
+        raise ServiceError("Nombre de equipo inválido.")
+    vence = (datetime.now(timezone.utc) + timedelta(hours=HORAS_REINSTALACION)).isoformat(timespec="seconds")
+    conn.execute("INSERT INTO backup_reinstalar(client_id, equipo, vence, por) VALUES (?,?,?,?) "
+                 "ON CONFLICT(client_id, equipo) DO UPDATE SET vence=excluded.vence, por=excluded.por", (cli["id"], equipo, vence, actor))
+    conn.commit()
+    audit.registrar(conn, actor, "backup.reinstalacion.autorizada", {"cliente": cli["nombre"], "equipo": equipo, "vence": vence})
+    return vence
+
+
+def reinstalaciones_pendientes(conn: sqlite3.Connection, client_id: int) -> list[dict]:
+    ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return [dict(r) for r in conn.execute("SELECT equipo, vence FROM backup_reinstalar WHERE client_id=? AND vence>? ORDER BY equipo", (client_id, ahora))]

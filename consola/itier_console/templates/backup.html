@@ -33,6 +33,12 @@
   </div>
   {% endif %}
 
+  {% if reinstalar %}
+  <div class="note"><strong>Reinstalación autorizada:</strong>
+    {% for a in reinstalar %}<br>• {{ a.equipo }} — hasta {{ a.vence[:16]|replace('T', ' ') }} UTC{% endfor %}
+  </div>
+  {% endif %}
+
   <div class="card">
     <h2>Equipos</h2>
     {% if r.filas %}
@@ -50,7 +56,10 @@
         <td>{% if f.ultimo %}{{ f.ultimo[:16]|replace('T', ' ') }}{% if f.horas is not none %} <small class="l-mut">(hace {{ f.horas|int }} h)</small>{% endif %}{% else %}—{% endif %}</td>
         <td>{{ tam(f.bytes) if f.bytes else '—' }}</td>
         <td>{{ f.fallidos or '—' }}</td>
-        <td><form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/revocar" class="inline"
+        <td style="white-space:normal"><form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/reinstalar" class="inline"
+                  onsubmit="return confirm('Autorizar la reinstalación de {{ f.equipo }}: al correr el instalador recibe credenciales nuevas (las viejas dejan de servir). Vale 24 h. ¿Seguro?');">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Reinstalar</button></form>
+          <form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/revocar" class="inline"
                   onsubmit="return confirm('Revocar a {{ f.equipo }}: deja de poder copiar y leer. Sus copias quedan hasta que venzan. ¿Seguro?');">
             <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Revocar</button></form></td>
       </tr>

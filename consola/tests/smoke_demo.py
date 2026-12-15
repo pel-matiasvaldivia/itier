@@ -500,6 +500,20 @@ check("backup: JSON inválido da 400", _pe.post("/" + _ruta, content=b"{no", hea
 _ay2.reiniciar_limites()
 _cod = [_pe.post("/" + _ruta, json={"equipo": f"pc-{i}"}).status_code for i in range(14)]
 check("backup: limita los pedidos seguidos desde una IP (429)", 429 in _cod and _cod[0] == 200, _cod)
+# B4: reinstalar un equipo ya respaldado (mismo nombre) requiere autorización del operador
+_ay2.reiniciar_limites()
+_pb4 = c.get("/clientes/prueba-srl/backup")
+_ru = "/" + _ruta
+check("backup B4: el equipo ya dado de alta no puede volver a pedir credenciales", _pe.post(_ru, json={"equipo": "pc-b4"}).status_code == 200
+      and _pe.post(_ru, json={"equipo": "pc-b4"}).status_code == 409)
+_r = c.post("/clientes/prueba-srl/backup/equipos/pc-b4/reinstalar", data={"csrf": csrf_de(_pb4.text)})
+check("backup B4: el operador autoriza la reinstalación y queda a la vista", "autorizada" in _r.text and "pc-b4" in _r.text)
+_r1 = _pe.post(_ru, json={"equipo": "pc-b4"})
+check("backup B4: autorizado, recibe credenciales nuevas", _r1.status_code == 200 and "clave" in _r1.json(), _r1.text)
+check("backup B4: la autorización vale una sola vez", _pe.post(_ru, json={"equipo": "pc-b4"}).status_code == 409)
+check("backup B4: otro equipo no hereda la autorización", _pe.post(_ru, json={"equipo": "pc-otro"}).status_code == 200)
+check("backup B4: el instalador incluye el script de restauración", "restaurar.ps1" in c.get("/clientes/prueba-srl/instaladores/windows.ps1").text)
+_ay2.reiniciar_limites()
 _ay2.reiniciar_limites()
 _pi = c.get(INST)
 c.post("/clientes/prueba-srl/backup/rotar", data={"csrf": csrf_de(_pi.text)})

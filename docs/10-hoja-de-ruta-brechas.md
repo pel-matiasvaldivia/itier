@@ -56,7 +56,7 @@ cuando haya laboratorio y datos reales.** Esfuerzo: **S** = días, **M** = 2 a 6
 | **B1 · Servidor** (M) · *hecho en Linux con disco local* | Servicio de backup (contenedor) separado del VPS principal, un repositorio y un usuario de servidor por cliente, TLS, claves cifradas en la consola, mantenimiento programado | Alta de un cliente de prueba y backup/restauración de un equipo. **Hecho:** `deploy/backup/` (backupd, imagen, compose, 34 comprobaciones). **Falta:** probar la imagen en un servidor, S3, y guardar la clave cifrada en la consola (B3) |
 | **B2 · Agente** (M) — *hecho, falta probar en Windows* | Módulo opcional del instalador de Windows: descarga verificada de Kopia, conexión al servidor, política por defecto (diaria, zstd, exclusiones, VSS), tarea programada | Un equipo nuevo queda respaldado sin tocarlo, tras instalar |
 | **B3 (hecho) · Consola** (M) | Pantalla «Backups» por cliente (último backup, tamaño, errores), alerta/ticket si pasa más de N horas sin respaldar, guía de restauración, reporte mensual | Un equipo que deja de respaldar genera un ticket solo |
-| **B4 · Reinstalar y restaurar** (S) | Procedimiento documentado: reinstalar por PXE y restaurar datos con Kopia | Equipo reinstalado con sus datos en una prueba cronometrada |
+| **B4 · Reinstalar y restaurar** (S) · *hecho, falta cronometrarlo en Windows* | Procedimiento documentado: reinstalar por PXE y restaurar datos con Kopia | Equipo reinstalado con sus datos en una prueba cronometrada |
 - **No cubre:** Microsoft 365/Google (H3-2), imagen completa de servidores (BCDR; evaluar reventa).
 - **Costo para el cliente:** servicio adicional con cargo [a definir: por equipo y/o por GB]; hay que sumar el costo del almacenamiento.
 

@@ -44,6 +44,9 @@ def _estado_demo() -> dict:
         "sin_copias": ["pc-deposito"], "mantenimiento": "2026-12-15T03:00:00"}
 
 
+_DEMO_EQUIPOS: set = set()   # modo demo: recuerda a quién ya se dio de alta (para probar el 409)
+
+
 class BackupClient:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -81,11 +84,14 @@ class BackupClient:
             return {"creado": True, "puerto": 51600, "huella": "d" * 64, "clave_repo": "clave-demo-" + slug}
         return self._pedir("PUT", f"/clientes/{slug}")
 
-    def agregar_equipo(self, slug: str, equipo: str) -> dict:
-        """→ {url, huella, usuario, host, clave}. Un equipo que ya existe da error 409 (la renovación es del operador)."""
+    def agregar_equipo(self, slug: str, equipo: str, renovar: bool = False) -> dict:
+        """→ {url, huella, usuario, host, clave}. Un equipo que ya existe da error 409 salvo `renovar` (lo autoriza el operador)."""
         if self.demo:
+            if (slug, equipo) in _DEMO_EQUIPOS and not renovar:
+                raise AdapterError("backup", "409: el equipo ya existe")
+            _DEMO_EQUIPOS.add((slug, equipo))
             return {"url": "https://backup.demo.example:51600", "huella": "d" * 64, "usuario": equipo, "host": slug, "clave": "clave-equipo-demo"}
-        return self._pedir("POST", f"/clientes/{slug}/equipos", {"equipo": equipo})
+        return self._pedir("POST", f"/clientes/{slug}/equipos", {"equipo": equipo, "renovar": bool(renovar)})
 
     def cantidad_equipos(self, slug: str) -> int:
         """Equipos dados de alta del cliente (barato: lee el registro, no consulta a Kopia)."""

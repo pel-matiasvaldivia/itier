@@ -38,7 +38,8 @@ def pantalla(request: Request, slug: str, user: dict = Depends(require_permiso("
         except Exception as e:  # noqa: BLE001  (el servidor de backup caído no tira la pantalla)
             error = getattr(e, "mensaje", None) or getattr(e, "detalle", None) or "No se pudo consultar el servidor de backup."
     return render(request, "backup.html", cli=cli, activo=backup_svc.activo(cli), r=r, error=error,
-                  alertas=backup_svc.alertas_abiertas(conn, cli["id"]), clave=None)
+                  alertas=backup_svc.alertas_abiertas(conn, cli["id"]), clave=None,
+                  reinstalar=backup_svc.reinstalaciones_pendientes(conn, cli["id"]))
 
 
 def _volver(slug: str):
@@ -79,6 +80,24 @@ def revocar_equipo(request: Request, slug: str, equipo: str, csrf: str = Form(""
     return _volver(slug)
 
 
+@router.post("/clientes/{slug}/backup/equipos/{equipo}/reinstalar")
+def autorizar_reinstalar(request: Request, slug: str, equipo: str, csrf: str = Form(""),
+                         user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+    """Antes de reinstalar un equipo: le permite pedir credenciales nuevas (una vez, 24 h) desde el instalador."""
+    cli = _cliente(conn, slug)
+    if not cli:
+        return RedirectResponse("/clientes", status_code=303)
+    if not security.verificar_csrf(request.session, csrf):
+        flash(request, "Sesión expirada, reintentá.", "error")
+    else:
+        try:
+            backup_svc.autorizar_reinstalacion(conn, user["user"], cli, equipo)
+            flash(request, f"Reinstalación de «{equipo}» autorizada por {backup_svc.HORAS_REINSTALACION} h: al correr el instalador recibe credenciales nuevas y puede restaurar sus datos.", "ok")
+        except ServiceError as e:
+            flash(request, e.mensaje, "error")
+    return _volver(slug)
+
+
 @router.post("/clientes/{slug}/backup/clave", response_class=HTMLResponse)
 def ver_clave(request: Request, slug: str, csrf: str = Form(""),
               user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
@@ -96,7 +115,7 @@ def ver_clave(request: Request, slug: str, csrf: str = Form(""),
         return _volver(slug)
     audit.registrar(conn, user["user"], "backup.clave_repositorio.vista", {"cliente": cli["nombre"]})
     r = render(request, "backup.html", cli=cli, activo=True, r={"filas": [], "mantenimiento": "", "total_bytes": 0, "problemas": 0},
-               error="", alertas=[], clave=clave)
+               error="", alertas=[], clave=clave, reinstalar=[])
     r.headers["Cache-Control"] = "no-store"
     return r
 

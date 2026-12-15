@@ -153,6 +153,15 @@ CREATE TABLE IF NOT EXISTS backup_alertas (
 );
 CREATE INDEX IF NOT EXISTS ix_backup_alertas ON backup_alertas(client_id, equipo, fin);
 
+-- Reinstalación autorizada por el operador: el equipo puede volver a pedir su alta (credenciales nuevas) hasta `vence`, una sola vez.
+CREATE TABLE IF NOT EXISTS backup_reinstalar (
+    client_id   INTEGER NOT NULL,
+    equipo      TEXT    NOT NULL,
+    vence       TEXT    NOT NULL,
+    por         TEXT,
+    PRIMARY KEY (client_id, equipo)
+);
+
 CREATE TABLE IF NOT EXISTS endpoint_reports (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id     INTEGER NOT NULL,
