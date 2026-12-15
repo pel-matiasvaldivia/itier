@@ -101,3 +101,10 @@ Después de cada cambio de ACL o de usuarios: `kopia server refresh` con las cre
 ## Pendiente de B0 (necesita equipos reales o la nube)
 Puntos 1 (Windows 11 con VSS), 3 (Cloudflare y gRPC), 4 (rendimiento y límite de ancho de banda), 5 (equipo reinstalado por PXE y restaurado) y 7 (retención de objetos en la nube).
 Guía: `docs/11-guia-laboratorio-kopia-windows.md`.
+
+## B1 · Servicio de backup (hecho en Linux con disco local)
+`deploy/backup/` implementa lo que B0 mostró que hace falta: un servicio (`backupd`) que crea **un repositorio y un servidor de Kopia por cliente**,
+aplica los **permisos endurecidos** (copias propias en `APPEND`, políticas propias en `READ`), crea un **usuario por equipo** con clave propia, un usuario de **solo lectura**
+para la consola, **revoca y renueva** claves, vence copias y hace el **mantenimiento diario**, y reinicia solos los servidores. Su API devuelve el **estado por equipo**
+(última copia, tamaño, fallos, equipos sin copias). Verificado con Kopia real por `deploy/backup/test_backupd.py` (34 comprobaciones). Ver `deploy/backup/README.md`.
+La **guarda cifrada de la clave** del repositorio en la consola queda para B3 (hoy se muestra una vez y se puede exportar).
