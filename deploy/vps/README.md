@@ -526,3 +526,12 @@ y reiniciar Mesh: `docker compose up -d meshcentral`. El log debe mostrar `admin
 - **A un grupo de equipos (un cliente):** *Mis dispositivos* → el grupo → pestaña/botón de usuarios → agregar el usuario con los derechos que correspondan (por ejemplo, control remoto sí, administrar usuarios no).
 - **A un solo equipo:** abrí el equipo → agregar usuario al dispositivo → marcá los derechos.
 - **No lo pongas en el grupo de usuarios `SOPORTE`** si solo debe ver un cliente: ese grupo tiene acceso a **todos** los clientes.
+
+## Marca iTiers en la pantalla de ingreso de Mesh
+
+Mesh muestra por defecto «MeshCentral». La imagen de iTiers lo reemplaza (activo por defecto, `MESH_BRAND=false` lo apaga):
+- **Ingreso:** logo de iTiers con «tu aliado en tecnología» sobre un fondo azul oscuro, en lugar del texto «MeshCentral».
+- **Encabezado y pestaña del navegador:** «iTiers» con «tu aliado en tecnología»; pie de página «iTiers · tu aliado en tecnología».
+- Las imágenes salen de `docs/brand` con `deploy/meshcentral/brand/generar.js` (`NODE_PATH=$(npm root -g) node generar.js`) y viajan dentro de la imagen de Mesh.
+
+Para aplicarlo hay que **bajar la imagen nueva**: el CI la publica al cambiar `deploy/meshcentral/**`. En el VPS: `docker compose pull meshcentral && docker compose up -d meshcentral`, y recargar el navegador (Ctrl+F5: las imágenes se cachean). Si usás una rama, fijá su tag en `MESHCENTRAL_IMAGE`.

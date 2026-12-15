@@ -62,7 +62,8 @@ fi
 # ni asignar equipos. Lista de nombres de usuario de Mesh separados por comas o espacios; deben ser administradores completos.
 MANAGE_LINE=""
 MANAGE_JSON=""
-for u in ${MESH_MANAGE_ALL_GROUPS//,/ }; do
+MANAGE_RAW="${MESH_MANAGE_ALL_GROUPS:-}"
+for u in ${MANAGE_RAW//,/ }; do
   if ! [[ "$u" =~ ^[A-Za-z0-9._@-]{1,64}$ ]]; then
     echo "[iTiers] ERROR: MESH_MANAGE_ALL_GROUPS inválido ('$u')" >&2
     exit 1
@@ -70,6 +71,23 @@ for u in ${MESH_MANAGE_ALL_GROUPS//,/ }; do
   MANAGE_JSON+="${MANAGE_JSON:+, }\"user//${u,,}\""
 done
 [ -n "$MANAGE_JSON" ] && MANAGE_LINE="\"managealldevicegroups\": [$MANAGE_JSON],"
+
+# Marca iTiers en la pantalla de ingreso y en el encabezado (en vez de «MeshCentral»). MESH_BRAND=false lo apaga.
+# Las imágenes viajan dentro de la imagen (deploy/meshcentral/brand); se copian a meshcentral-data en cada arranque.
+BRAND="${MESH_BRAND:-true}"
+case "${BRAND,,}" in true|false) BRAND="${BRAND,,}" ;; *) BRAND=true ;; esac
+BRAND_LINES=""
+BRAND_SRC="/opt/meshcentral/itier-brand"
+if [ "$BRAND" = true ] && [ -f "$BRAND_SRC/itiers-login.png" ] && [ -f "$BRAND_SRC/itiers-fondo.jpg" ]; then
+  mkdir -p "$(dirname "$CONFIG_FILE")"
+  cp -f "$BRAND_SRC/itiers-login.png" "$BRAND_SRC/itiers-fondo.jpg" "$(dirname "$CONFIG_FILE")/"
+  BRAND_LINES='"title": "iTiers",
+      "title2": "tu aliado en tecnología",
+      "loginPicture": "itiers-login.png",
+      "welcomePicture": "itiers-fondo.jpg",
+      "welcomePictureFullScreen": true,
+      "footer": "iTiers · tu aliado en tecnología",'
+fi
 
 mkdir -p "$(dirname "$CONFIG_FILE")"
 cat > "$CONFIG_FILE" <<JSON
@@ -94,6 +112,7 @@ cat > "$CONFIG_FILE" <<JSON
   "domains": {
     "": {
       "certUrl": "$HOST:443",
+      $BRAND_LINES
       "NewAccounts": $NUEVAS,
       "minify": true,
       "localSessionRecording": true
@@ -101,7 +120,7 @@ cat > "$CONFIG_FILE" <<JSON
   }
 }
 JSON
-echo "[iTiers] config escrita: host=$HOST puerto=4430 (público 443, TLS lo termina Cloudflare) cuentasNuevas=$NUEVAS webrtc=$WEBRTC embeber=${FRAME_JSON:-no} adminGrupos=${MANAGE_JSON:-no}"
+echo "[iTiers] config escrita: host=$HOST puerto=4430 (público 443, TLS lo termina Cloudflare) cuentasNuevas=$NUEVAS webrtc=$WEBRTC embeber=${FRAME_JSON:-no} adminGrupos=${MANAGE_JSON:-no} marca=${BRAND}"
 
 export DYNAMIC_CONFIG=false   # el entrypoint oficial deja esta config tal cual
 exec /bin/bash /opt/meshcentral/entrypoint.sh "$@"

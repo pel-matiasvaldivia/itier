@@ -15,6 +15,8 @@ ARG MESH_VERSION
 # dependemos del modo dinámico de la imagen base, que cambia entre versiones.
 COPY itier-entrypoint.sh /opt/meshcentral/itier-entrypoint.sh
 RUN chmod 755 /opt/meshcentral/itier-entrypoint.sh
+# Imágenes de marca de la pantalla de ingreso (logo + fondo); las genera brand/generar.js desde docs/brand.
+COPY brand/itiers-login.png brand/itiers-fondo.jpg /opt/meshcentral/itier-brand/
 ENTRYPOINT ["/bin/bash", "/opt/meshcentral/itier-entrypoint.sh"]
 
 LABEL org.opencontainers.image.title="itier-meshcentral" \
