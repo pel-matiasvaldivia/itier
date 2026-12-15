@@ -43,6 +43,8 @@ que aprenda ITIL, ni que contrate un ingeniero, ni que exponga sus datos a una n
 | [06 · Roadmap](docs/06-roadmap.md) | Fases, hitos y criterios de salida |
 | [07 · Manual de operaciones](docs/07-manual-operativo.md) | Procesos y procedimientos para operar la plataforma (onboarding, incidentes, cambios, autonomía) |
 | [08 · Modelo operativo y de negocio](docs/08-modelo-operativo-y-negocio.md) | Circuito, roles/accesos (operador vs cliente), planes y adopción |
+| [09 · Guía de laboratorio del despliegue](docs/09-guia-laboratorio-despliegue.md) | Probar con una VM el despliegue desatendido de Windows por red y el script de reinstalación |
+| [10 · Hoja de ruta de brechas](docs/10-hoja-de-ruta-brechas.md) | Qué falta frente a suites de MSP (parches, backup, seguridad…), por horizontes, con Kopia para backup |
 | [ADRs](docs/adr/) | Decisiones de arquitectura, con alternativas descartadas |
 
 ## Estructura del repositorio
