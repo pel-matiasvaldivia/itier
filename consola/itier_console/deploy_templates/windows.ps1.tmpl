@@ -226,12 +226,12 @@ function Instalar-Msi-Si-Hace-Falta([string]$Nombre, [string]$Url, [string[]]$Pr
     return
   }
   if ($destino -and $actual -lt $destino) {
-    Anotar "$Nombre $actual es mas viejo que $destino: se actualiza"
+    Anotar "$Nombre $actual es mas viejo que ${destino}: se actualiza"
     Instalar-Msi $Nombre $Url $Propiedades
     return
   }
   $v = "(version destino desconocida)"; if ($destino) { $v = "(ultima: $destino)" }
-  Anotar "$Nombre $actual ya esta instalado $v: se omite"
+  Anotar "$Nombre $actual ya esta instalado ${v}: se omite"
   if ($Servicio) { [void](Estado-Servicio $Servicio) }   # si estaba detenido, lo arranca
 }
 
