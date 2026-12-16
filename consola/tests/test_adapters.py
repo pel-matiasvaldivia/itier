@@ -34,6 +34,7 @@ from itier_console.config import Config  # noqa: E402
 fails = []
 captured = []
 WA_ESTADO = {"status": "ok", "connected": False, "session": {"state": "STARTING", "ready": False}, "qr": None}
+TICKET_N = 0
 TICKET_EMPTY = False  # cuando True, GET /Ticket simula el 400 de rango vacío
 
 
@@ -199,6 +200,12 @@ def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(201, json={"id": 77})
         if TICKET_EMPTY:
             return httpx.Response(400, json=["ERROR_RANGE_EXCEED_TOTAL", "Range exceed total count"])
+        if TICKET_N:   # GLPI real: id ASCENDENTE y `range` desde el principio
+            a, b = (int(x) for x in request.url.params["range"].split("-"))
+            if a >= TICKET_N:
+                return httpx.Response(400, json=["ERROR_RANGE_EXCEED_TOTAL", "Range exceed total count"])
+            return httpx.Response(206, json=[{"id": i + 1, "name": f"t{i + 1}", "status": 1, "priority": 3, "entities_id": 2 + (i % 2)}
+                                             for i in range(a, min(b + 1, TICKET_N))])
         return httpx.Response(200, json=[
             {"id": 1042, "name": "a", "status": 2, "priority": 3, "entities_id": 2},
             {"id": 1050, "name": "b", "status": 1, "priority": 4, "entities_id": 3},
@@ -588,6 +595,15 @@ TICKET_EMPTY = True
 with glpi_mod.cliente(cfg) as g:
     check("glpi.listar_tickets tolera el 400 de rango vacío", g.listar_tickets() == [])
 TICKET_EMPTY = False
+
+# ── GLPI: con muchos tickets, los NUEVOS tienen que aparecer (GLPI entrega por id ascendente y `range` corta desde el principio) ──
+TICKET_N = 1200
+with glpi_mod.cliente(cfg) as g:
+    _todos = g.listar_tickets(limit=100)
+    check("glpi.listar_tickets: con 1200 tickets el más nuevo aparece primero (no solo los 100 más viejos)", len(_todos) == 100 and _todos[0]["id"] == 1200 and _todos[-1]["id"] == 1101, [t["id"] for t in _todos[:3]])
+    _ent = g.listar_tickets(entity_id=3, limit=100)
+    check("glpi.listar_tickets: el filtro por cliente también ve los nuevos", _ent and _ent[0]["id"] == 1200 and all(t["entities_id"] == 3 for t in _ent), [t["id"] for t in _ent[:3]])
+TICKET_N = 0
 
 # ── MeshCentral: protocolo de /control.ashx contra un servidor WebSocket falso ─
 import base64  # noqa: E402

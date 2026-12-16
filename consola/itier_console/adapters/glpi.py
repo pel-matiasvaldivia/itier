@@ -14,6 +14,7 @@ cliente) y opera tickets. En modo demo devuelve fixtures.
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -23,6 +24,8 @@ import httpx
 
 from .. import perf
 from . import AdapterError
+
+log = logging.getLogger("itier.glpi")
 
 # ── Fixtures de demo ────────────────────────────────────────────────────────
 
@@ -655,25 +658,39 @@ class GLPIClient:
             if entity_id is not None:
                 t = [x for x in t if x["entities_id"] == entity_id]
             return t
-        # GLPI 11 (motor api.php/v1) valida `sort` como NOMBRE de campo, no como
-        # el ID de opción de búsqueda de GLPI 10, y rechaza varios parámetros del
-        # estilo viejo. Para ser robustos entre versiones pedimos crudo y
-        # ordenamos/filtramos del lado de la consola (los volúmenes son chicos).
-        params = {"range": f"0-{limit - 1}"}
-        try:
-            datos = self._get("/Ticket", params=params)
-        except AdapterError as e:
-            # Install nuevo sin tickets: GLPI responde 400 ERROR_RANGE_EXCEED_TOTAL
-            # (el rango supera el total) → lista vacía.
-            if "RANGE_EXCEED_TOTAL" in str(e):
-                return []
-            raise
-        if not isinstance(datos, list):
-            return []
+        # GLPI entrega /Ticket por id ASCENDENTE y `range` corta desde el principio: pedir solo «los primeros N» deja afuera, en cuanto hay más
+        # de N tickets, justamente los NUEVOS (bug: «creo un ticket y no aparece»). Además GLPI 11 (api.php/v1) valida `sort` distinto que
+        # GLPI 10. Para no depender de eso se lee TODO en bloques (el volumen es chico) y se ordena y se corta acá.
+        datos = self._tickets_todos()
         if entity_id is not None:
             datos = [t for t in datos if str(t.get("entities_id")) == str(entity_id)]
-        datos.sort(key=lambda t: t.get("id", 0) or 0, reverse=True)
-        return datos
+        datos.sort(key=lambda t: int(t.get("id", 0) or 0), reverse=True)
+        return datos[:limit]
+
+    _BLOQUE_TICKETS = 500
+    _MAX_TICKETS = 5000
+
+    def _tickets_todos(self) -> list[dict]:
+        out: list[dict] = []
+        desde = 0
+        while desde < self._MAX_TICKETS:
+            hasta = desde + self._BLOQUE_TICKETS - 1
+            try:
+                datos = self._get_cacheado("/Ticket", params={"range": f"{desde}-{hasta}"})
+            except AdapterError as e:
+                # Sin tickets (o el rango ya pasó el total): GLPI responde 400 ERROR_RANGE_EXCEED_TOTAL.
+                if "RANGE_EXCEED_TOTAL" in str(e):
+                    break
+                raise
+            if not isinstance(datos, list) or not datos:
+                break
+            out.extend(datos)
+            if len(datos) < self._BLOQUE_TICKETS:
+                break
+            desde = hasta + 1
+        if len(out) >= self._MAX_TICKETS:
+            log.warning("GLPI: se leyeron %s tickets (tope); los más viejos pueden faltar", self._MAX_TICKETS)
+        return out
 
     def tecnico_de_ticket(self, ticket_id: int) -> str:
         """Técnico(s) asignado(s) a un ticket.
@@ -789,16 +806,26 @@ class GLPIClient:
             return
         self._put(f"/Ticket/{ticket_id}", {"input": {"id": ticket_id, "status": destino}})
 
-    def listar_tareas(self, limit: int = 3000) -> list[dict]:
+    def listar_tareas(self, limit: int = 20000) -> list[dict]:
         """Tareas de tickets con su tiempo (`actiontime` en segundos) y quién las hizo."""
         if self.demo:
             return list(_DEMO_TAREAS)
-        try:
-            datos = self._get("/TicketTask", params={"range": f"0-{limit - 1}"})
-        except AdapterError as e:
-            if "ERROR_RANGE_EXCEED_TOTAL" in e.detalle:
-                return []
-            raise
+        datos: list = []
+        desde = 0
+        while desde < limit:                      # en bloques: un solo range=0-N dejaría afuera las tareas más nuevas
+            hasta = min(desde + 999, limit - 1)
+            try:
+                bloque = self._get("/TicketTask", params={"range": f"{desde}-{hasta}"})
+            except AdapterError as e:
+                if "RANGE_EXCEED_TOTAL" in str(e):
+                    break
+                raise
+            if not isinstance(bloque, list) or not bloque:
+                break
+            datos.extend(bloque)
+            if len(bloque) < hasta - desde + 1:
+                break
+            desde = hasta + 1
         salida = []
         for r in datos if isinstance(datos, list) else []:
             salida.append({"tickets_id": int(r.get("tickets_id") or 0), "actiontime": int(r.get("actiontime") or 0),
