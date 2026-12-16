@@ -126,7 +126,7 @@ def _guardia_alcance(request: Request, u: dict) -> None:
     m = _RE_CLIENTE.match(path)
     if m:
         resto = (m.group(2) or "").strip("/")
-        permitidas = _SUBPANTALLAS_CLIENTE | ({"instaladores", "despliegue"} if rbac.puede(u.get("rol"), "instaladores.cliente") else set()) | (_SUBPANTALLAS_EDITAR if rbac.puede(u.get("rol"), "clientes.editar") else set())
+        permitidas = _SUBPANTALLAS_CLIENTE | ({"instaladores", "despliegue"} if rbac.puede(u.get("rol"), "instaladores.cliente") else set()) | ({"backup"} if rbac.puede(u.get("rol"), "backup") else set()) | (_SUBPANTALLAS_EDITAR if rbac.puede(u.get("rol"), "clientes.editar") else set())
         if m.group(1) != a["slug"] or (resto and resto.split("/")[0] not in permitidas):
             raise PermisoDenegado()
         return

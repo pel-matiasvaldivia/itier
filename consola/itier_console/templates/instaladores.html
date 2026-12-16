@@ -130,7 +130,7 @@
     </form>
     <p class="muted small">Si la clave se filtra, rotala: el enlace viejo deja de funcionar. Después volvé a descargar el instalador.</p>
   </div>
-  {% if puede('instaladores') %}<div class="card">
+  {% if puede('backup') %}<div class="card">
     <h2>Copias de seguridad (Kopia)</h2>
     {% if not bk_ok %}
     <p class="muted small">El servidor de backup no está configurado en la consola (<code>ITIER_BACKUP_URL</code>, <code>ITIER_BACKUP_TOKEN</code>, <code>ITIER_BACKUP_FP</code>). Podés usar en cambio un <a href="/clientes/{{ cli.slug }}/backup">bucket S3 del cliente</a>.</p>
