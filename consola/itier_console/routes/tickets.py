@@ -105,9 +105,11 @@ def detalle(request: Request, ticket_id: int, user: dict = Depends(require_permi
         flash(request, f"No se pudo leer el ticket: {e.detalle}", "error")
         return RedirectResponse("/tickets", status_code=303)
     cliente = next((c for c in _clientes_con_entidad(conn) if str(c["glpi_entity_id"]) == str(t.get("entities_id"))), None)
+    # Personal de iTiers (sin cliente asignado) + los técnicos de Equipo Técnico de ESTE cliente.
     tecnicos = [dict(r) for r in conn.execute(
         "SELECT username, nombre, glpi_user_id FROM users WHERE client_id IS NULL AND disabled = 0 "
-        "AND glpi_user_id IS NOT NULL AND glpi_user_id != '' ORDER BY COALESCE(nombre, username)")]
+        "AND glpi_user_id IS NOT NULL AND glpi_user_id != '' AND (scope_client_id IS NULL OR scope_client_id = ?) "
+        "ORDER BY COALESCE(nombre, username)", (cliente["id"] if cliente else -1,))]
     mi = conn.execute("SELECT glpi_user_id FROM users WHERE id = ?", (user["uid"],)).fetchone()
     origen = conn.execute("SELECT canal, remitente FROM ticket_origen WHERE ticket_id = ?", (ticket_id,)).fetchone()
     from ..services import horas as horas_svc

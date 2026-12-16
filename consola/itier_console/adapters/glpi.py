@@ -523,9 +523,9 @@ class GLPIClient:
                 return {"id": str(u["id"]), "activo": bool(int(u.get("is_active") or 0))}
         return None
 
-    def _asignar_perfil(self, uid: str, rol: str) -> None:
-        """Deja al usuario con UN solo perfil (el del rol), sobre la entidad raíz y sus hijas
-        (todos los clientes, presentes y futuros)."""
+    def _asignar_perfil(self, uid: str, rol: str, entidad: str | None = None) -> None:
+        """Deja al usuario con UN solo perfil (el del rol). Sin `entidad`: sobre la entidad raíz y sus hijas
+        (todos los clientes, presentes y futuros). Con `entidad`: solo sobre esa entidad (un cliente)."""
         try:
             for pu in self._get(f"/User/{uid}/Profile_User") or []:
                 if isinstance(pu, dict) and pu.get("id") is not None:
@@ -533,10 +533,13 @@ class GLPIClient:
         except AdapterError:
             pass
         self._post("/Profile_User", {"input": {"users_id": int(uid), "profiles_id": self._perfil_id(rol),
-                                               "entities_id": 0, "is_recursive": 1}})
+                                               "entities_id": int(entidad) if entidad else 0,
+                                               "is_recursive": 0 if entidad else 1}})
 
-    def asegurar_usuario(self, username: str, password: str, email: str, nombre: str, rol: str) -> tuple[str, str]:
-        """Crea el usuario o, si ya existe, le fija clave, perfil y lo activa. → (id, 'creado'|'actualizado')."""
+    def asegurar_usuario(self, username: str, password: str, email: str, nombre: str, rol: str,
+                         entidad: str | None = None) -> tuple[str, str]:
+        """Crea el usuario o, si ya existe, le fija clave, perfil y lo activa. → (id, 'creado'|'actualizado').
+        `entidad`: limita el perfil a la entidad de un cliente (técnicos de Equipo Técnico)."""
         if self.demo:
             ya = username.lower() in _DEMO_USUARIOS
             _DEMO_USUARIOS[username.lower()] = {"id": str(700 + len(_DEMO_USUARIOS)), "activo": True}
@@ -544,13 +547,14 @@ class GLPIClient:
         ex = self.buscar_usuario(username)
         if ex:
             self._put(f"/User/{ex['id']}", {"input": {"password": password, "password2": password, "is_active": 1}})
-            self._asignar_perfil(ex["id"], rol)
+            self._asignar_perfil(ex["id"], rol, entidad)
             return ex["id"], "actualizado"
         partes = (nombre or username).split(" ", 1)
         r = self._post("/User", {"input": {
             "name": username, "password": password, "password2": password, "is_active": 1,
             "firstname": partes[0], "realname": partes[1] if len(partes) > 1 else "",
-            "_useremails": [email], "_profiles_id": self._perfil_id(rol), "_entities_id": 0, "_is_recursive": 1}})
+            "_useremails": [email], "_profiles_id": self._perfil_id(rol),
+            "_entities_id": int(entidad) if entidad else 0, "_is_recursive": 0 if entidad else 1}})
         uid = str(r["id"] if isinstance(r, dict) else r[0]["id"])
         return uid, "creado"
 
