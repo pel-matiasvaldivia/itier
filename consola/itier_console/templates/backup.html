@@ -24,10 +24,9 @@
   {% endif %}
   {% if error %}<div class="u-err">{{ error }}</div>{% endif %}
 
-  {% if bk_ok or modo == 's3' %}
   <div class="card">
     <h2>Almacenamiento</h2>
-    <p class="small">Modo actual: <strong>{{ 'Bucket S3 del cliente (cada equipo escribe directo)' if modo == 's3' else 'Servidor de backup de iTiers' }}</strong>.</p>
+    <p class="small">Modo actual: <strong>{{ 'Bucket S3 del cliente (cada equipo escribe directo)' if modo == 's3' else ('Servidor de backup de iTiers' if bk_ok else 'Sin configurar') }}</strong>.</p>
     {% if puede('backup.config') %}<details {{ 'open' if modo == 's3' or not activo }}>
       <summary><strong>{{ 'Cambiar el bucket S3' if modo == 's3' else 'Usar un bucket S3 para este cliente' }}</strong></summary>
       <p class="muted small">Cada equipo guarda sus copias en su propio repositorio cifrado (<code>{{ cli.slug }}/&lt;equipo&gt;/</code>) con <strong>su propia clave</strong>, que se genera sola y la consola guarda cifrada. Las copias no pasan por el servidor de iTiers.
@@ -67,7 +66,6 @@
       </script>
     </details>{% endif %}
   </div>
-  {% endif %}
 
   {% if not activo %}
   <div class="card"><p>El backup no está activo para este cliente. {% if puede('backup.config') %}Configurá un bucket arriba, o activá el servidor de backup desde <a href="/clientes/{{ cli.slug }}/instaladores">Instaladores</a>.{% else %}Pedile a un PM o administrador de tu empresa que lo configure.{% endif %}</p></div>

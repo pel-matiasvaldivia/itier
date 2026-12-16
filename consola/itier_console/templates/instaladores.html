@@ -133,7 +133,8 @@
   {% if puede('backup') %}<div class="card">
     <h2>Copias de seguridad (Kopia)</h2>
     {% if not bk_ok %}
-    <p class="muted small">El servidor de backup no está configurado en la consola (<code>ITIER_BACKUP_URL</code>, <code>ITIER_BACKUP_TOKEN</code>, <code>ITIER_BACKUP_FP</code>). Podés usar en cambio un <a href="/clientes/{{ cli.slug }}/backup">bucket S3 del cliente</a>.</p>
+    <p class="muted small">El servidor de backup no está configurado en la consola (<code>ITIER_BACKUP_URL</code>, <code>ITIER_BACKUP_TOKEN</code>, <code>ITIER_BACKUP_FP</code>). </p>
+    {% if puede('backup.config') %}<p class="small"><a class="btn" href="/clientes/{{ cli.slug }}/backup">Configurar un bucket S3 / Cloudflare R2</a></p>{% else %}<p class="muted small">Pedile a un PM o administrador que configure el almacenamiento.</p>{% endif %}
     {% elif not bk_activo %}
     <p class="small"><a class="btn" href="/clientes/{{ cli.slug }}/backup">Usar un bucket S3 del cliente</a></p>
     <p class="muted small">Crea el repositorio cifrado de este cliente. Después, el instalador de Windows configura la copia diaria de <code>C:\Users</code> en cada equipo.</p>

@@ -1728,6 +1728,7 @@ check("equipo TI: el administrador invita a un PM de cliente y se muestra la cla
 pcl, _ = _login_operador("pcli", _clave_de(_ri))
 _rt2 = acl.post("/clientes/canal-sa/equipo", data={"username": "tcli2", "email": "tcli2@canalsa.com.ar", "nombre": "Tec 2", "rol": "tecnico_cliente", "csrf": _pe(acl)})
 tcl2, _ = _login_operador("tcli2", _clave_de(_rt2))
+check("backup: el formulario del bucket (R2) aparece aunque no haya servidor Kopia de iTiers", 'name="cuenta"' in c.get("/clientes/canal-sa/backup").text or os.environ.get("ITIER_BACKUP_URL") is not None)
 check("backup: el PM de cliente SÍ ve el formulario del bucket (otro S3 compatible)", 'action="/clientes/canal-sa/backup/s3"' in pcl.get("/clientes/canal-sa/backup").text)
 check("equipo TI: el PM de cliente entra a Equipo de TI", pcl.get("/clientes/canal-sa/equipo").url.path == "/clientes/canal-sa/equipo")
 check("equipo TI: el técnico de cliente NO entra a Equipo de TI", tcl2.get("/clientes/canal-sa/equipo").url.path != "/clientes/canal-sa/equipo")
