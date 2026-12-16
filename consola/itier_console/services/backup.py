@@ -318,3 +318,19 @@ def autorizar_reinstalacion(conn: sqlite3.Connection, actor: str, cli: dict, equ
 def reinstalaciones_pendientes(conn: sqlite3.Connection, client_id: int) -> list[dict]:
     ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return [dict(r) for r in conn.execute("SELECT equipo, vence FROM backup_reinstalar WHERE client_id=? AND vence>? ORDER BY equipo", (client_id, ahora))]
+
+
+def iniciar_copia(conn: sqlite3.Connection, cfg, actor: str, cli: dict, equipo: str) -> None:
+    """Pide al equipo, por el agente de Mesh, que arranque ya la tarea «iTier-Backup» (sin esperar la hora programada)."""
+    from ..adapters import AdapterError, mesh as mesh_mod
+    equipo = limpiar_equipo(equipo)
+    if not _EQUIPO_RE.fullmatch(equipo):
+        raise ServiceError("Nombre de equipo inválido.")
+    if not (cfg.mesh_enabled and cli.get("mesh_id")):
+        raise ServiceError("Este cliente no tiene Mesh configurado: corré la tarea «iTier-Backup» en el equipo.")
+    try:
+        with mesh_mod.cliente(cfg) as m:
+            m.ejecutar_powershell(cli["mesh_id"], equipo, "Start-ScheduledTask -TaskName iTier-Backup")
+    except AdapterError as e:
+        raise ServiceError(f"No se pudo iniciar la copia: {e}") from e
+    audit.registrar(conn, actor, "backup.iniciar", {"cliente": cli["nombre"], "equipo": equipo})

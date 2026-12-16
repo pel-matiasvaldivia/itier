@@ -251,6 +251,26 @@ class MeshClient:
                                "nodeid": id_corto(n.get("_id", ""))})
         return salida
 
+    def ejecutar_powershell(self, mesh_id: str, nombre: str, script: str) -> None:
+        """Corre un script PowerShell (como SYSTEM) en el equipo `nombre` del grupo, por el agente de Mesh.
+        No espera resultado (`reply` falso): falla si el equipo no existe en el grupo o está desconectado.
+        ⚠ Acción `runcommands` según meshuser.js; no probada contra un servidor real."""
+        if self._cfg.demo:
+            return
+        r = self._pedir({"action": "nodes"}, "nodes")
+        for clave, nodos in (r.get("nodes") or {}).items():
+            if id_corto(clave) != mesh_id:
+                continue
+            for n in nodos:
+                if str(n.get("name", "")).lower() != nombre.lower():
+                    continue
+                if not int(n.get("conn", 0)) & 1:
+                    raise AdapterError("mesh", f"«{nombre}» no está conectado a Mesh ahora")
+                self._ws.send(json.dumps({"action": "runcommands", "nodeids": [n["_id"]], "type": 2,
+                                          "cmds": script, "runAsUser": 0, "reply": False, "responseid": "itier"}))
+                return
+        raise AdapterError("mesh", f"«{nombre}» no aparece en Mesh para este cliente")
+
 
 def cliente(cfg) -> MeshClient:
     return MeshClient(cfg)

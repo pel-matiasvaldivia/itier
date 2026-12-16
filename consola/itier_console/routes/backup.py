@@ -86,6 +86,23 @@ def revocar_equipo(request: Request, slug: str, equipo: str, csrf: str = Form(""
     return _volver(slug)
 
 
+@router.post("/clientes/{slug}/backup/equipos/{equipo}/iniciar")
+def iniciar_copia(request: Request, slug: str, equipo: str, csrf: str = Form(""),
+                  user: dict = Depends(require_permiso("backup")), conn: sqlite3.Connection = Depends(get_db)):
+    cli = _cliente(conn, slug)
+    if not cli:
+        return RedirectResponse("/clientes", status_code=303)
+    if not security.verificar_csrf(request.session, csrf):
+        flash(request, "Sesión expirada, reintentá.", "error")
+    else:
+        try:
+            backup_svc.iniciar_copia(conn, request.app.state.cfg, user["user"], cli, equipo)
+            flash(request, f"Orden enviada a «{equipo}». La primera copia puede tardar; el estado se actualiza solo cuando termine (recargá en unos minutos).", "ok")
+        except ServiceError as e:
+            flash(request, e.mensaje, "error")
+    return _volver(slug)
+
+
 @router.post("/clientes/{slug}/backup/equipos/{equipo}/reinstalar")
 def autorizar_reinstalar(request: Request, slug: str, equipo: str, csrf: str = Form(""),
                          user: dict = Depends(require_permiso("backup")), conn: sqlite3.Connection = Depends(get_db)):

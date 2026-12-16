@@ -105,7 +105,10 @@
         <td>{% if f.ultimo %}{{ f.ultimo[:16]|replace('T', ' ') }}{% if f.horas is not none %} <small class="l-mut">(hace {{ f.horas|int }} h)</small>{% endif %}{% else %}—{% endif %}</td>
         <td>{{ tam(f.bytes) if f.bytes else '—' }}</td>
         <td>{{ f.fallidos or '—' }}</td>
-        <td style="white-space:normal"><form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/reinstalar" class="inline"
+        <td style="white-space:normal"><form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/iniciar" class="inline"
+                  onsubmit="return confirm('Iniciar ahora la copia de {{ f.equipo }} (usa el agente de Mesh; el equipo tiene que estar encendido y conectado).');">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">{% if f.estado == 'nuevo' or not f.ultimo %}Iniciar primer backup{% else %}Copiar ahora{% endif %}</button></form>
+          <form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/reinstalar" class="inline"
                   onsubmit="return confirm('Autorizar la reinstalación de {{ f.equipo }}: al correr el instalador recibe credenciales nuevas (las viejas dejan de servir). Vale 24 h. ¿Seguro?');">
             <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Reinstalar</button></form>
           {% if modo == 's3' %}<form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/clave" class="inline"
