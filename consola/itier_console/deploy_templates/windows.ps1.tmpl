@@ -314,6 +314,9 @@ if ($MeshFallo -and -not $Detalle) { $Detalle = $MeshFallo }
 # Solo si el cliente tiene backup activo Y la consola sabe de donde bajar Kopia y su SHA256.
 # Pide a la consola credenciales PROPIAS de este equipo (el instalador solo lleva la clave de alta, no las del repositorio).
 function Instalar-Backup {
+  # Windows PowerShell 5.1: con "Stop", una linea de error de un programa externo redirigida (*>>) corta el script como excepcion,
+  # aunque el programa solo estuviera avisando (p. ej. "repositorio sin inicializar" antes de crearlo). Aqui se revisan los codigos de salida a mano.
+  $ErrorActionPreference = "Continue"
   if ([string]::IsNullOrWhiteSpace($BackupUrl) -or [string]::IsNullOrWhiteSpace($KopiaUrl) -or [string]::IsNullOrWhiteSpace($KopiaSha)) { return }
   $dirKopia = Join-Path $env:ProgramFiles "iTier\kopia"
   $dirDatos = Join-Path $env:ProgramData "iTier\kopia"
@@ -391,7 +394,7 @@ function Instalar-Backup {
   # 3) Script de copia: instantanea VSS (archivos abiertos), ruta constante, y limpieza al final.
   $script = Join-Path $dirDatos "backup.ps1"
   $contenido = @'
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"   # Kopia escribe su progreso por stderr: con "Stop" (PowerShell 5.1) eso cortaria la copia
 $exe = Join-Path $env:ProgramFiles "iTier\kopia\kopia.exe"
 $cfg = Join-Path $env:ProgramData "iTier\kopia\repository.config"
 $log = Join-Path $env:ProgramData "iTier\backup.log"
@@ -487,7 +490,7 @@ Write-Host "Listo. Revise el contenido y copie lo que haga falta a los perfiles 
   $disparo = New-ScheduledTaskTrigger -Daily -At "01:00" -RandomDelay (New-TimeSpan -Hours 2)
   $cuenta = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
   $ajustes = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 12)
-  Register-ScheduledTask -TaskName "iTier-Backup" -Action $accion -Trigger $disparo -Principal $cuenta -Settings $ajustes -Force | Out-Null
+  Register-ScheduledTask -TaskName "iTier-Backup" -Action $accion -Trigger $disparo -Principal $cuenta -Settings $ajustes -Force -ErrorAction Stop | Out-Null
   Anotar "Backup: configurado (tarea iTier-Backup, diaria)"
 }
 
