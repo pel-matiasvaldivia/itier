@@ -137,19 +137,19 @@
     {% elif not bk_activo %}
     <p class="small"><a class="btn" href="/clientes/{{ cli.slug }}/backup">Usar un bucket S3 del cliente</a></p>
     <p class="muted small">Crea el repositorio cifrado de este cliente. Después, el instalador de Windows configura la copia diaria de <code>C:\Users</code> en cada equipo.</p>
-    <form method="post" action="/clientes/{{ cli.slug }}/backup/activar" class="inline">
+    {% if puede('backup.config') %}<form method="post" action="/clientes/{{ cli.slug }}/backup/activar" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="u-b" type="submit">Activar backup para este cliente</button>
-    </form>
+    </form>{% endif %}
     {% else %}
     <p class="small"><a class="btn" href="/clientes/{{ cli.slug }}/backup">Ver estado de las copias</a></p>
     <p class="small">Backup <strong>activo</strong>. Los instaladores de Windows (equipos, no el rol central) dan de alta el equipo y programan la copia diaria.</p>
     {% if not bk_kopia %}<p class="small" style="color:var(--warn,#b45309)">Falta <code>ITIER_KOPIA_WIN_URL</code> / <code>ITIER_KOPIA_WIN_SHA256</code>: sin ellos el instalador no incluye el backup.</p>{% endif %}
-    <form method="post" action="/clientes/{{ cli.slug }}/backup/rotar" class="inline"
+    {% if puede('backup.config') %}<form method="post" action="/clientes/{{ cli.slug }}/backup/rotar" class="inline"
           onsubmit="return confirm('Los instaladores ya descargados dejarán de dar de alta equipos nuevos. ¿Rotar la clave?');">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="u-b" type="submit">Rotar clave de alta</button>
-    </form>
+    </form>{% endif %}
     {% endif %}
   </div>{% endif %}
   <details class="card">

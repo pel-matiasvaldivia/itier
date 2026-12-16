@@ -31,15 +31,16 @@ PUEDE_INVITAR = {
 
 # «reportes» (horas y rentabilidad) no está en ningún rol salvo admin (= todo): maneja plata.
 _TODOS = {"tablero", "tickets", "equipos", "equipos.remoto", "clientes.ver", "m365", "gws", "activos", "red"}
-_PM = _TODOS | {"red.editar", "clientes.editar", "instaladores", "descubrimiento", "curacion", "agentes", "instaladores.cliente", "backup", "auditoria", "bandeja", "m365.eliminar", "gws.eliminar", "activos.eliminar"}
+_PM = _TODOS | {"red.editar", "clientes.editar", "instaladores", "descubrimiento", "curacion", "agentes", "instaladores.cliente", "backup", "backup.config", "auditoria", "bandeja", "m365.eliminar", "gws.eliminar", "activos.eliminar"}
 
 # «instaladores.cliente»: bajar/generar los instaladores y enlaces para sumar equipos de SU empresa.
-# «backup»: ver y manejar las copias de seguridad (la guardia de alcance lo limita al cliente propio).
+# «backup»: ver las copias y operar los equipos (revocar, reinstalar, clave del equipo). «backup.config»: elegir el almacenamiento
+# (servidor de iTiers o un S3 compatible del cliente), activar/rotar claves y la clave del repositorio: PM / administrador de cliente.
 _CLIENTE = {"tickets", "equipos", "equipos.remoto", "clientes.ver", "m365", "gws", "activos", "red", "instaladores.cliente", "backup"}
 
 # PM y administrador de cliente: además configuran su propia empresa (Microsoft 365, Google Workspace, Mesh, canales)
 # y gestionan a su equipo de TI. El administrador puede invitar a todos los roles de cliente; el PM, solo técnicos.
-_CLIENTE_PM = _CLIENTE | {"red.editar", "clientes.editar", "m365.eliminar", "gws.eliminar", "activos.eliminar", "equipo.cliente"}
+_CLIENTE_PM = _CLIENTE | {"red.editar", "clientes.editar", "m365.eliminar", "gws.eliminar", "activos.eliminar", "equipo.cliente", "backup.config"}
 
 PERMISOS = {
     "tecnico_cliente": _CLIENTE,

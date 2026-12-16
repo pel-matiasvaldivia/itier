@@ -52,7 +52,7 @@ def _volver(slug: str):
 
 @router.post("/clientes/{slug}/backup/mantenimiento")
 def correr_mantenimiento(request: Request, slug: str, csrf: str = Form(""),
-                         user: dict = Depends(require_permiso("backup")), conn: sqlite3.Connection = Depends(get_db)):
+                         user: dict = Depends(require_permiso("backup.config")), conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(conn, slug)
     if not cli:
         return RedirectResponse("/clientes", status_code=303)
@@ -104,7 +104,7 @@ def autorizar_reinstalar(request: Request, slug: str, equipo: str, csrf: str = F
 
 @router.post("/clientes/{slug}/backup/clave", response_class=HTMLResponse)
 def ver_clave(request: Request, slug: str, csrf: str = Form(""),
-              user: dict = Depends(require_permiso("backup")), conn: sqlite3.Connection = Depends(get_db)):
+              user: dict = Depends(require_permiso("backup.config")), conn: sqlite3.Connection = Depends(get_db)):
     """Custodia: muestra la clave del repositorio (hace falta para restaurar sin la consola). Queda en la auditoría."""
     cli = _cliente(conn, slug)
     if not cli:
@@ -130,7 +130,7 @@ def ver_clave(request: Request, slug: str, csrf: str = Form(""),
 @router.post("/clientes/{slug}/backup/s3")
 def guardar_s3(request: Request, slug: str, proveedor: str = Form("generico"), cuenta: str = Form(""), endpoint: str = Form(""), bucket: str = Form(""), region: str = Form(""),
                access_key: str = Form(""), secret_key: str = Form(""), csrf: str = Form(""),
-               user: dict = Depends(require_permiso("backup")), conn: sqlite3.Connection = Depends(get_db)):
+               user: dict = Depends(require_permiso("backup.config")), conn: sqlite3.Connection = Depends(get_db)):
     """Bucket S3 del cliente: se prueba (listar, escribir, leer, borrar) y recién entonces se guarda y se activa el modo S3."""
     cli = _cliente(conn, slug)
     if not cli:
@@ -216,7 +216,7 @@ async def reporte(request: Request, clave: str, conn: sqlite3.Connection = Depen
 
 @router.post("/clientes/{slug}/backup/activar")
 def activar(request: Request, slug: str, csrf: str = Form(""),
-            user: dict = Depends(require_permiso("backup")), conn: sqlite3.Connection = Depends(get_db)):
+            user: dict = Depends(require_permiso("backup.config")), conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(conn, slug)
     if not cli:
         return RedirectResponse("/clientes", status_code=303)
@@ -233,7 +233,7 @@ def activar(request: Request, slug: str, csrf: str = Form(""),
 
 @router.post("/clientes/{slug}/backup/rotar")
 def rotar(request: Request, slug: str, csrf: str = Form(""),
-          user: dict = Depends(require_permiso("backup")), conn: sqlite3.Connection = Depends(get_db)):
+          user: dict = Depends(require_permiso("backup.config")), conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(conn, slug)
     if not cli:
         return RedirectResponse("/clientes", status_code=303)
