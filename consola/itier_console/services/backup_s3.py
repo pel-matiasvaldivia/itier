@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 
 from .. import audit
 from ..adapters import AdapterError
+from ..adapters import r2 as r2_adapter
 from ..adapters import s3 as s3_adapter
 from . import ServiceError
 from .ajustes import _fernet
@@ -29,7 +30,8 @@ _RE_BUCKET = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 _RE_REGION = re.compile(r"^[A-Za-z0-9-]{0,30}$")
 _RE_AK = re.compile(r"^[A-Za-z0-9/+=_.-]{3,128}$")
 _RE_SK = re.compile(r"^[\x21-\x7e]{8,200}$")
-PROVEEDORES = {"generico": "Cualquier S3 (credencial compartida por el cliente)"}
+PROVEEDORES = {"generico": "Cualquier S3 (credencial compartida por el cliente)", "r2": "Cloudflare R2 (credenciales temporales por equipo)"}
+_RE_CUENTA = re.compile(r"^[0-9a-f]{32}$")
 
 
 def _ahora() -> str:
@@ -55,17 +57,25 @@ def leer_config(conn: sqlite3.Connection, cfg, client_id: int) -> dict | None:
     r = conn.execute("SELECT * FROM backup_s3 WHERE client_id=?", (client_id,)).fetchone()
     if not r:
         return None
-    return {"proveedor": r["proveedor"], "endpoint": r["endpoint"], "bucket": r["bucket"], "region": r["region"] or "",
+    return {"proveedor": r["proveedor"], "endpoint": r["endpoint"], "bucket": r["bucket"], "region": r["region"] or "", "cuenta": r["cuenta"] or "",
             "access_key": r["access_key"], "secret_key": _fernet(cfg).decrypt(r["secret_enc"].encode()).decode()}
 
 
 def guardar_config(conn: sqlite3.Connection, cfg, actor: str, cli: dict, datos: dict) -> list[str]:
     """Valida, PRUEBA el bucket (listar, escribir, leer y borrar) y recién entonces guarda y activa el modo S3. → pasos de la prueba."""
+    proveedor = (datos.get("proveedor") or "generico").strip()
+    if proveedor not in PROVEEDORES:
+        raise ServiceError("Proveedor desconocido.")
+    cuenta = (datos.get("cuenta") or "").strip().lower()
     endpoint = (datos.get("endpoint") or "").strip().removeprefix("https://").rstrip("/")
     bucket, region = (datos.get("bucket") or "").strip(), (datos.get("region") or "").strip()
+    if proveedor == "r2":
+        if not _RE_CUENTA.fullmatch(cuenta):
+            raise ServiceError("ID de cuenta de Cloudflare inválido: son 32 caracteres hexadecimales (panel de Cloudflare → R2 → Account details).")
+        endpoint, region = (cfg.backup_r2_endpoint or r2_adapter.endpoint(cuenta)), "auto"
     ak, sk = (datos.get("access_key") or "").strip(), (datos.get("secret_key") or "").strip()
     previo = leer_config(conn, cfg, cli["id"])
-    if not sk and previo and previo["access_key"] == ak:
+    if not sk and previo and previo["access_key"] == ak:   # (el proveedor se puede cambiar sin volver a escribir la secret)
         sk = previo["secret_key"]                       # al editar sin tocar la clave secreta se conserva
     if not _RE_HOST.fullmatch(endpoint):
         raise ServiceError("Endpoint inválido: poné solo el nombre del servidor, por ejemplo s3.us-west-002.backblazeb2.com")
@@ -81,12 +91,18 @@ def guardar_config(conn: sqlite3.Connection, cfg, actor: str, cli: dict, datos: 
     conf = {"endpoint": endpoint, "bucket": bucket, "region": region, "access_key": ak, "secret_key": sk}
     try:
         pasos = s3_adapter.probar(conf, f"{cli['slug']}/", tls=not inseguro)
+        if proveedor == "r2":
+            # Segunda prueba, con una credencial TEMPORAL de un equipo ficticio: tiene que servir en su carpeta y ser rechazada fuera de ella.
+            t = r2_adapter.credenciales_temporales(cuenta, bucket, ak, sk, f"{cli['slug']}/_prueba/")
+            temp = {**conf, "access_key": t["access_key"], "secret_key": t["secret_key"], "session_token": t["session_token"]}
+            sub = s3_adapter.probar(temp, f"{cli['slug']}/_prueba/", tls=not inseguro, fuera=None if inseguro else f"{cli['slug']}/_otro")
+            pasos += ["credencial temporal: " + ", ".join(sub)]
     except AdapterError as e:
         raise ServiceError(f"El bucket no pasó la prueba: {e.detalle}") from e
-    conn.execute("INSERT INTO backup_s3(client_id, proveedor, endpoint, bucket, region, access_key, secret_enc, actualizado) VALUES (?,?,?,?,?,?,?,?) "
-                 "ON CONFLICT(client_id) DO UPDATE SET endpoint=excluded.endpoint, bucket=excluded.bucket, region=excluded.region, "
-                 "access_key=excluded.access_key, secret_enc=excluded.secret_enc, actualizado=excluded.actualizado",
-                 (cli["id"], "generico", endpoint, bucket, region, ak, _fernet(cfg).encrypt(sk.encode()).decode(), _ahora()))
+    conn.execute("INSERT INTO backup_s3(client_id, proveedor, endpoint, bucket, region, access_key, secret_enc, actualizado, cuenta) VALUES (?,?,?,?,?,?,?,?,?) "
+                 "ON CONFLICT(client_id) DO UPDATE SET proveedor=excluded.proveedor, endpoint=excluded.endpoint, bucket=excluded.bucket, region=excluded.region, "
+                 "access_key=excluded.access_key, secret_enc=excluded.secret_enc, actualizado=excluded.actualizado, cuenta=excluded.cuenta",
+                 (cli["id"], proveedor, endpoint, bucket, region, ak, _fernet(cfg).encrypt(sk.encode()).decode(), _ahora(), cuenta))
     conn.execute("UPDATE clients SET backup_modo='s3', backup_estado='activo' WHERE id=?", (cli["id"],))
     conn.commit()
     cli["backup_modo"], cli["backup_estado"] = "s3", "activo"
@@ -95,9 +111,25 @@ def guardar_config(conn: sqlite3.Connection, cfg, actor: str, cli: dict, datos: 
 
 
 def credenciales_equipo(conf: dict, cli: dict, equipo: str) -> dict:
-    """Credenciales S3 que recibe ESTE equipo. Genérico: las del cliente (compartidas). Punto de extensión: R2, B2 y AWS pueden crear
-    una clave por equipo limitada al prefijo `<cliente>/<equipo>/` (y revocarla). Todavía no implementado: falta decidir el proveedor."""
-    return {"access_key": conf["access_key"], "secret_key": conf["secret_key"]}
+    """Credenciales S3 de ESTE equipo.
+    - r2: credenciales TEMPORALES limitadas a `<cliente>/<equipo>/` (12 h). Un equipo comprometido solo toca lo suyo y, al dejar de renovar, pierde el acceso.
+    - genérico: las del cliente (compartidas, permanentes). Con otro proveedor con API de claves se podría agregar su variante acá."""
+    if conf["proveedor"] == "r2":
+        c = r2_adapter.credenciales_temporales(conf["cuenta"], conf["bucket"], conf["access_key"], conf["secret_key"], f"{cli['slug']}/{equipo}/")
+        return {"access_key": c["access_key"], "secret_key": c["secret_key"], "session_token": c["session_token"], "expira": c["expira"]}
+    return {"access_key": conf["access_key"], "secret_key": conf["secret_key"], "session_token": "", "expira": 0}
+
+
+def renovar_credenciales(conn: sqlite3.Connection, cfg, cli: dict, equipo: str, token: str) -> dict:
+    """El equipo pide credenciales frescas antes de cada copia (con SU token). Un equipo revocado no recibe nada."""
+    r = conn.execute("SELECT token_reporte FROM backup_s3_equipos WHERE client_id=? AND equipo=?", (cli["id"], equipo)).fetchone()
+    if not r or not hmac.compare_digest(r["token_reporte"], token or ""):
+        raise ServiceError("Token inválido.")
+    conf = leer_config(conn, cfg, cli["id"])
+    if not conf:
+        raise ServiceError("El cliente no tiene bucket configurado.")
+    c = credenciales_equipo(conf, cli, equipo)
+    return {"access_key": c["access_key"], "secret_key": c["secret_key"], "session_token": c["session_token"], "expira": c["expira"]}
 
 
 def enrolar(conn: sqlite3.Connection, cfg, cli: dict, equipo: str, reinstalacion: bool) -> dict:
@@ -122,7 +154,8 @@ def enrolar(conn: sqlite3.Connection, cfg, cli: dict, equipo: str, reinstalacion
     conn.commit()
     cred = credenciales_equipo(conf, cli, equipo)
     return {"modo": "s3", "endpoint": conf["endpoint"], "bucket": conf["bucket"], "region": conf["region"], "prefijo": f"{cli['slug']}/{equipo}/",
-            "access_key": cred["access_key"], "secret_key": cred["secret_key"], "clave": clave, "token": token, "usuario": equipo, "host": cli["slug"]}
+            "access_key": cred["access_key"], "secret_key": cred["secret_key"], "session_token": cred["session_token"], "proveedor": conf["proveedor"],
+            "clave": clave, "token": token, "usuario": equipo, "host": cli["slug"]}
 
 
 def clave_equipo(cfg, conn: sqlite3.Connection, cli: dict, equipo: str) -> str:

@@ -172,7 +172,8 @@ CREATE TABLE IF NOT EXISTS backup_s3 (
     region       TEXT,
     access_key   TEXT NOT NULL,
     secret_enc   TEXT NOT NULL,
-    actualizado  TEXT
+    actualizado  TEXT,
+    cuenta       TEXT                         -- R2: ID de cuenta de Cloudflare (para generar las credenciales temporales)
 );
 CREATE TABLE IF NOT EXISTS backup_s3_equipos (
     client_id        INTEGER NOT NULL,
@@ -393,6 +394,9 @@ def _migrar(conn: sqlite3.Connection) -> None:
     for col in ("gws_admin", "gws_estado", "gws_detalle", "gws_dominio", "gws_conectado_at", "gws_sa"):
         if col not in ccols:
             conn.execute(f"ALTER TABLE clients ADD COLUMN {col} TEXT")
+    bcols = {r["name"] for r in conn.execute("PRAGMA table_info(backup_s3)").fetchall()}
+    if bcols and "cuenta" not in bcols:
+        conn.execute("ALTER TABLE backup_s3 ADD COLUMN cuenta TEXT")
     acols = {r["name"] for r in conn.execute("PRAGMA table_info(activos)").fetchall()}
     for col in ("glpi_id", "glpi_visto"):
         if acols and col not in acols:

@@ -293,6 +293,7 @@ function Instalar-Backup {
         # Modo S3: el equipo escribe directo en el bucket del cliente, en SU propio repositorio (prefijo y clave propios).
         $args3 = @("--bucket", $r.bucket, "--prefix", $r.prefijo, "--endpoint", $r.endpoint, "--access-key", $r.access_key, "--secret-access-key", $r.secret_key)
         if ($r.region) { $args3 += @("--region", $r.region) }
+        if ($r.session_token) { $args3 += @("--session-token", $r.session_token) }
         & $exe repository connect s3 --config-file $cfgRepo @args3 --no-use-keyring *>> $Log
         if ($LASTEXITCODE -ne 0) {
           Anotar "Backup: el repositorio de este equipo no existe todavia, se crea"
@@ -308,6 +309,10 @@ function Instalar-Backup {
         $r.token | Set-Content -Path (Join-Path $dirDatos "reporte.token") -Encoding ASCII
         ($BackupUrl -replace "/enrolar$", "/reporte") | Set-Content -Path (Join-Path $dirDatos "reporte.url") -Encoding ASCII
         $nombre | Set-Content -Path (Join-Path $dirDatos "equipo.txt") -Encoding ASCII
+        ($BackupUrl -replace "/enrolar$", "/credenciales") | Set-Content -Path (Join-Path $dirDatos "credenciales.url") -Encoding ASCII
+        # Con credenciales temporales (R2) hay que reconectar antes de cada copia: se guarda la clave del repositorio (carpeta solo SYSTEM/Administradores).
+        $r.clave | Set-Content -Path (Join-Path $dirDatos "repo.key") -Encoding ASCII
+        $r.bucket + "|" + $r.prefijo + "|" + $r.endpoint + "|" + $r.region | Set-Content -Path (Join-Path $dirDatos "repo.dest") -Encoding ASCII
       } else {
         & $exe repository connect server --config-file $cfgRepo --url $r.url --server-cert-fingerprint $r.huella `
           --override-username $r.usuario --override-hostname $r.host --no-use-keyring *>> $Log
@@ -339,6 +344,22 @@ try {
     if (Test-Path (Join-Path $enlace "Users")) { $origen = Join-Path $enlace "Users" }
   }
   if ($origen -eq "C:\Users") { Anotar "VSS no disponible: copia directa de C:\Users (los archivos abiertos pueden saltearse)" }
+  # Modo S3: credenciales frescas de la consola (con el token de ESTE equipo) y reconexion. Si la consola no responde, se intenta con las que hay.
+  $dirK0 = Join-Path $env:ProgramData "iTier\kopia"
+  if (Test-Path (Join-Path $dirK0 "credenciales.url")) {
+    try {
+      $cuerpoC = @{ equipo = (Get-Content (Join-Path $dirK0 "equipo.txt") -Raw).Trim(); token = (Get-Content (Join-Path $dirK0 "reporte.token") -Raw).Trim() } | ConvertTo-Json
+      $c = Invoke-RestMethod -Method Post -Uri (Get-Content (Join-Path $dirK0 "credenciales.url") -Raw).Trim() -ContentType "application/json" -Body $cuerpoC -UseBasicParsing
+      $dest = (Get-Content (Join-Path $dirK0 "repo.dest") -Raw).Trim().Split("|")
+      $env:KOPIA_PASSWORD = (Get-Content (Join-Path $dirK0 "repo.key") -Raw).Trim()
+      $a3 = @("--bucket", $dest[0], "--prefix", $dest[1], "--endpoint", $dest[2], "--access-key", $c.access_key, "--secret-access-key", $c.secret_key)
+      if ($dest[3]) { $a3 += @("--region", $dest[3]) }
+      if ($c.session_token) { $a3 += @("--session-token", $c.session_token) }
+      & $exe repository connect s3 --config-file $cfg @a3 --no-use-keyring *>> $log
+      if ($LASTEXITCODE -ne 0) { Anotar "No se pudo reconectar con las credenciales nuevas (codigo $LASTEXITCODE)" }
+    } catch { Anotar ("No se pudieron renovar las credenciales: " + $_.Exception.Message) }
+    finally { Remove-Item Env:\KOPIA_PASSWORD -ErrorAction SilentlyContinue }
+  }
   Anotar "Iniciando copia de $origen"
   $inicio = (Get-Date).ToUniversalTime().ToString("s")
   & $exe snapshot create $origen --config-file $cfg *>> $log

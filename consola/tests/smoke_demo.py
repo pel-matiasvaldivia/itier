@@ -11,6 +11,8 @@ cadena de auditoría, y pruebas negativas (2FA inválido, CSRF falso, clave mala
 Sale con código != 0 si algún check falla (apto para CI).
 """
 
+import base64
+import json
 import os
 import re
 import sys
@@ -27,6 +29,7 @@ os.environ.update(
     ITIER_WA_HOOK_TOKEN="tok-wa-secreto-123",
     ITIER_SOPORTE_EMAIL="soporte@pymesenlinea.com.ar",
     ITIER_BACKUP_S3_INSECURE="1",
+    ITIER_BACKUP_R2_ENDPOINT="127.0.0.1:5056",
     ITIER_KOPIA_WIN_URL="https://kopia.example/kopia-windows-x64.zip",
     ITIER_KOPIA_WIN_SHA256="ab" * 32,
 )
@@ -614,6 +617,36 @@ if os.environ.get("MOTO_SERVER"):
         c.post("/clientes/prueba-srl/backup/equipos/pc-caja-02/revocar", data={"csrf": csrf_de(_pg.text)})
         check("backup S3: un equipo revocado ya no puede informar", _pe3.post(_ru3.replace("/enrolar", "/reporte"), json={**_rep, "equipo": "pc-caja-02", "token": _jb["token"]}).status_code == 404)
         check("backup S3: en modo S3 no hay mantenimiento desde la consola", "cada equipo hace su propio mantenimiento" in c.post("/clientes/prueba-srl/backup/mantenimiento", data={"csrf": csrf_de(_pg.text)}).text)
+        # ── Cloudflare R2: credenciales temporales por equipo (el endpoint apunta al S3 de prueba) ──
+        _pg = c.get("/clientes/prueba-srl/backup")
+        _cta = "0123456789abcdef0123456789abcdef"
+        _r = c.post("/clientes/prueba-srl/backup/s3", data={**_f, "proveedor": "r2", "cuenta": "no-es-valida", "csrf": csrf_de(_pg.text)})
+        check("backup R2: un ID de cuenta inválido se rechaza", "ID de cuenta de Cloudflare inválido" in _r.text)
+        _pg = c.get("/clientes/prueba-srl/backup")
+        _r = c.post("/clientes/prueba-srl/backup/s3", data={**_f, "proveedor": "r2", "cuenta": _cta, "csrf": csrf_de(_pg.text)})
+        check("backup R2: se prueba también una credencial temporal y se activa", "Bucket guardado" in _r.text and "credencial temporal" in _r.text, _r.text[-300:])
+        check("backup R2: el panel muestra el proveedor elegido", 'value="r2" selected' in c.get("/clientes/prueba-srl/backup").text)
+        _ra = _pe3.post(_ru3, json={"equipo": "pc-r2"}).json()
+        check("backup R2: el alta entrega credenciales TEMPORALES (session token) y la misma access key del token padre",
+              _ra["proveedor"] == "r2" and _ra["session_token"] and _ra["access_key"] == "AKTEST123" and _ra["secret_key"] != "SK-secreta-123" and _ra["prefijo"] == "prueba-srl/pc-r2/", _ra)
+        _tok = base64.b64decode(_ra["session_token"]).decode()
+        _jwt_claims = json.loads(base64.urlsafe_b64decode(_tok[4:].split(".")[1] + "=="))
+        check("backup R2: la credencial queda limitada a la carpeta del equipo y vence", _tok.startswith("jwt/") and _jwt_claims["paths"]["prefixPaths"] == ["prueba-srl/pc-r2/"]
+              and _jwt_claims["bucket"] == "bucket-s3" and _jwt_claims["exp"] - _jwt_claims["iat"] == 12 * 3600, _jwt_claims)
+        _cr = _pe3.post(_ru3.replace("/enrolar", "/credenciales"), json={"equipo": "pc-r2", "token": _ra["token"]})
+        check("backup R2: el equipo renueva sus credenciales con su token", _cr.status_code == 200 and _cr.json()["session_token"] and "no-store" in _cr.headers.get("cache-control", ""), _cr.text)
+        check("backup R2: con el token de otro equipo no hay credenciales", _pe3.post(_ru3.replace("/enrolar", "/credenciales"), json={"equipo": "pc-r2", "token": _jb["token"]}).status_code == 404)
+        if _K:
+            _kr = {**_ra, "usuario": "pcr2"}
+            _dst = ["--bucket", _ra["bucket"], "--prefix", _ra["prefijo"], "--endpoint", "127.0.0.1:5056", "--disable-tls", "--region", "auto", "--no-use-keyring"]
+            _cred = lambda d: ["--access-key", d["access_key"], "--secret-access-key", d["secret_key"], "--session-token", d["session_token"]]  # noqa: E731
+            _c3 = _kp(_kr, ["repository", "create", "s3", *_dst, *_cred(_ra)], _ra["clave"])
+            _c4 = _kp(_kr, ["repository", "connect", "s3", *_dst, *_cred(_cr.json())], _ra["clave"])
+            _c5 = _kp(_kr, ["snapshot", "create", _dat], _ra["clave"])
+            check("backup R2 + Kopia real: crea el repositorio con session token, se reconecta con las credenciales renovadas y copia",
+                  _c3.returncode == 0 and _c4.returncode == 0 and _c5.returncode == 0, (_c3.stderr[-150:], _c4.stderr[-150:], _c5.stderr[-150:]))
+        c.post("/clientes/prueba-srl/backup/equipos/pc-r2/revocar", data={"csrf": csrf_de(c.get("/clientes/prueba-srl/backup").text)})
+        check("backup R2: un equipo revocado ya no recibe credenciales nuevas", _pe3.post(_ru3.replace("/enrolar", "/credenciales"), json={"equipo": "pc-r2", "token": _ra["token"]}).status_code == 404)
     finally:
         _moto.terminate()
 else:

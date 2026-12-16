@@ -1112,6 +1112,24 @@ except _AE as e:
 check("backup: con otra huella NO manda nada (ni el token)", _ok and _vistos == [], _vistos)
 _srv.shutdown()
 
+# ── R2: credenciales temporales (formato documentado por Cloudflare; verificado aparte con PyJWT, NO contra R2 real) ──
+import base64 as _b64, hashlib as _hl, hmac as _hm  # noqa: E402
+from itier_console.adapters import r2 as _r2  # noqa: E402
+_t = _r2.credenciales_temporales("0123456789abcdef0123456789abcdef", "bk", "KEYID", "secreto-padre", "cli/pc1/", ahora=1_700_000_000)
+_jwt = _b64.b64decode(_t["session_token"]).decode()
+check("R2: el session token es base64('jwt/' + JWT) y la secret es el SHA-256 del JWT", _jwt.startswith("jwt/") and _hl.sha256(_jwt[4:].encode()).hexdigest() == _t["secret_key"])
+_h, _p, _sig = _jwt[4:].split(".")
+_esp = _b64.urlsafe_b64encode(_hm.new(b"secreto-padre", f"{_h}.{_p}".encode(), _hl.sha256).digest()).rstrip(b"=").decode()
+check("R2: el JWT va firmado HS256 con la secret del token padre", _sig == _esp)
+_cl = json.loads(_b64.urlsafe_b64decode(_p + "=="))
+check("R2: limitado a su carpeta, al bucket, con el vencimiento de 12 h", _cl["paths"]["prefixPaths"] == ["cli/pc1/"] and _cl["bucket"] == "bk" and _cl["exp"] - _cl["iat"] == 43200
+      and _cl["aud"] == "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com" and _t["access_key"] == "KEYID" and _t["expira"] == 1_700_043_200)
+try:
+    _r2.endpoint("no-valida"); _okc = False
+except ValueError:
+    _okc = True
+check("R2: un ID de cuenta inválido se rechaza", _okc)
+
 httpx.Client = _real_Client  # type: ignore[assignment]
 print("\nRESULTADO:", "TODO OK" if not fails else f"{len(fails)} FALLAS: {fails}")
 sys.exit(1 if fails else 0)

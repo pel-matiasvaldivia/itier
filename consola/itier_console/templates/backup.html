@@ -32,18 +32,39 @@
       <summary><strong>{{ 'Cambiar el bucket S3' if modo == 's3' else 'Usar un bucket S3 para este cliente' }}</strong></summary>
       <p class="muted small">Cada equipo guarda sus copias en su propio repositorio cifrado (<code>{{ cli.slug }}/&lt;equipo&gt;/</code>) con <strong>su propia clave</strong>, que se genera sola y la consola guarda cifrada. Las copias no pasan por el servidor de iTiers.
         Al guardar se prueba el bucket (listar, escribir, leer y borrar).</p>
-      <div class="note"><strong>Antes de usarlo en producción:</strong> con este proveedor las credenciales son <strong>las mismas para todos los equipos del cliente</strong>: un equipo comprometido podría borrar las copias de los demás. Activá en el bucket el <strong>versionado o el bloqueo de objetos</strong> y usá una credencial que solo acceda a este bucket. Las credenciales por equipo (R2, B2, AWS) todavía no están automatizadas.</div>
-      <form method="post" action="/clientes/{{ cli.slug }}/backup/s3" class="form" autocomplete="off">
+      <form method="post" action="/clientes/{{ cli.slug }}/backup/s3" class="form" autocomplete="off" id="f-s3">
         <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Proveedor
+          <select name="proveedor" id="s3-prov">
+            <option value="r2" {{ 'selected' if s3.proveedor == 'r2' }}>Cloudflare R2 — credenciales temporales por equipo (recomendado)</option>
+            <option value="generico" {{ 'selected' if s3.proveedor == 'generico' }}>Cualquier otro S3 — credencial compartida por el cliente</option>
+          </select>
+        </label>
+        <div class="note" id="s3-nota-r2"><strong>Cloudflare R2:</strong> creá en R2 un <em>API token</em> con permiso <strong>Object Read &amp; Write limitado a este bucket</strong> y pegá acá su <em>Access Key ID</em> y <em>Secret Access Key</em>. La consola le da a cada equipo una credencial <strong>temporal (12 h) que solo sirve en su carpeta</strong> <code>{{ cli.slug }}/&lt;equipo&gt;/</code>: un equipo comprometido no toca las copias de los demás, y al revocarlo deja de renovarla. Si revocás el token, todas dejan de servir. El instalador las renueva antes de cada copia.</div>
+        <div class="note" id="s3-nota-gen" hidden><strong>Antes de usarlo en producción:</strong> con este proveedor las credenciales son <strong>las mismas para todos los equipos del cliente</strong> y no vencen: un equipo comprometido podría borrar las copias de los demás. Activá en el bucket el <strong>versionado o el bloqueo de objetos</strong> y usá una credencial que solo acceda a este bucket.</div>
         <div class="d-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
-          <label>Endpoint <span class="muted small">(sin https://)</span><input type="text" name="endpoint" value="{{ s3.endpoint or '' }}" maxlength="260" placeholder="s3.us-west-002.backblazeb2.com" required></label>
+          <label id="s3-l-cuenta">ID de cuenta de Cloudflare <span class="muted small">(32 caracteres)</span><input type="text" name="cuenta" value="{{ s3.cuenta or '' }}" maxlength="32" placeholder="0123456789abcdef0123456789abcdef"></label>
+          <label class="s3-gen">Endpoint <span class="muted small">(sin https://)</span><input type="text" name="endpoint" value="{{ s3.endpoint if s3.proveedor != 'r2' else '' }}" maxlength="260" placeholder="s3.us-west-002.backblazeb2.com"></label>
           <label>Bucket<input type="text" name="bucket" value="{{ s3.bucket or '' }}" maxlength="63" placeholder="itiers-backups" required></label>
-          <label>Región <span class="muted small">(opcional)</span><input type="text" name="region" value="{{ s3.region or '' }}" maxlength="30" placeholder="us-west-002"></label>
-          <label>Access key<input type="text" name="access_key" value="{{ s3.access_key or '' }}" maxlength="128" required></label>
+          <label class="s3-gen">Región <span class="muted small">(opcional)</span><input type="text" name="region" value="{{ s3.region if s3.proveedor != 'r2' else '' }}" maxlength="30" placeholder="us-west-002"></label>
+          <label>Access key ID<input type="text" name="access_key" value="{{ s3.access_key or '' }}" maxlength="128" required></label>
           <label>Secret key {% if s3.access_key %}<span class="muted small">(vacío = no cambia)</span>{% endif %}<input type="password" name="secret_key" maxlength="200" autocomplete="new-password" {{ '' if s3.access_key else 'required' }}></label>
         </div>
         <p><button class="u-b" type="submit">Probar y guardar</button></p>
       </form>
+      <script>
+        (function () {
+          var sel = document.getElementById('s3-prov'); if (!sel) return;
+          function ver() {
+            var r2 = sel.value === 'r2';
+            document.getElementById('s3-nota-r2').hidden = !r2; document.getElementById('s3-nota-gen').hidden = r2;
+            document.getElementById('s3-l-cuenta').hidden = !r2;
+            document.querySelectorAll('#f-s3 .s3-gen').forEach(function (l) { l.hidden = r2; var i = l.querySelector('input'); if (i) i.required = (!r2 && i.name === 'endpoint'); });
+            var c = document.querySelector('#f-s3 [name=cuenta]'); if (c) c.required = r2;
+          }
+          sel.addEventListener('change', ver); ver();
+        })();
+      </script>
     </details>
   </div>
   {% endif %}

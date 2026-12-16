@@ -24,6 +24,7 @@ def _firmar(clave: bytes, msg: str) -> bytes:
 
 
 def _pedir(conf: dict, metodo: str, clave: str, consulta: dict | None = None, cuerpo: bytes = b"", tls: bool = True) -> httpx.Response:
+    """`conf["session_token"]` (opcional): credenciales temporales; va firmado en x-amz-security-token."""
     host = conf["endpoint"]
     ahora = datetime.now(timezone.utc)
     fecha, dia = ahora.strftime("%Y%m%dT%H%M%SZ"), ahora.strftime("%Y%m%d")
@@ -31,6 +32,8 @@ def _pedir(conf: dict, metodo: str, clave: str, consulta: dict | None = None, cu
     q = "&".join(f"{quote(k, safe='')}={quote(str(v), safe='')}" for k, v in sorted((consulta or {}).items()))
     h = hashlib.sha256(cuerpo).hexdigest()
     cab = {"host": host, "x-amz-content-sha256": h, "x-amz-date": fecha}
+    if conf.get("session_token"):
+        cab["x-amz-security-token"] = conf["session_token"]
     firmadas = ";".join(sorted(cab))
     canon = "\n".join([metodo, ruta, q, "".join(f"{k}:{cab[k]}\n" for k in sorted(cab)), firmadas, h])
     region = conf.get("region") or "us-east-1"
@@ -43,8 +46,9 @@ def _pedir(conf: dict, metodo: str, clave: str, consulta: dict | None = None, cu
     return httpx.request(metodo, url, headers=cab, content=cuerpo, timeout=20, follow_redirects=False)
 
 
-def probar(conf: dict, prefijo: str, tls: bool = True) -> list[str]:
-    """Listar → escribir → leer → borrar bajo `prefijo`. Devuelve el detalle de cada paso; AdapterError si alguno falla."""
+def probar(conf: dict, prefijo: str, tls: bool = True, fuera: str | None = None) -> list[str]:
+    """Listar → escribir → leer → borrar bajo `prefijo`. Con `fuera` (otro prefijo) comprueba además que escribir ahí sea RECHAZADO:
+    es la prueba de que una credencial acotada a la carpeta del equipo realmente lo está. Devuelve el detalle de cada paso."""
     if not prefijo.endswith("/"):
         prefijo += "/"
     objeto = f"{prefijo}_itier-prueba-{secrets.token_hex(4)}"
@@ -65,6 +69,13 @@ def probar(conf: dict, prefijo: str, tls: bool = True) -> list[str]:
         if r.content != b"itier":
             raise AdapterError("s3", "leer: el contenido no coincide")
         paso("borrar", _pedir(conf, "DELETE", objeto, tls=tls))
+        if fuera:
+            ajeno = f"{fuera.rstrip('/')}/_itier-ajeno-{secrets.token_hex(4)}"
+            r = _pedir(conf, "PUT", ajeno, cuerpo=b"x", tls=tls)
+            if r.status_code in (200, 204):
+                _pedir(conf, "DELETE", ajeno, tls=tls)
+                raise AdapterError("s3", "la credencial de un equipo PUDO escribir fuera de su carpeta: no se activa")
+            pasos.append("fuera de su carpeta: rechazado ✓")
     except httpx.HTTPError as e:
         raise AdapterError("s3", f"no se pudo conectar a {urlsplit('//' + conf['endpoint']).hostname}: {str(e)[:120]}") from e
     return pasos

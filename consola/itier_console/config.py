@@ -100,6 +100,7 @@ class Config:
     kopia_win_url: str = ""       # zip oficial de Kopia para Windows x64 (ITIER_KOPIA_WIN_URL)
     kopia_win_sha256: str = ""    # su suma SHA256: el instalador NO instala Kopia sin ella
     backup_max_equipos: int = 500
+    backup_r2_endpoint: str = ""       # SOLO pruebas: reemplaza <cuenta>.r2.cloudflarestorage.com (ITIER_BACKUP_R2_ENDPOINT)
     backup_s3_inseguro: bool = False   # SOLO pruebas: permite endpoints sin TLS y en red privada (ITIER_BACKUP_S3_INSECURE=1)
     alerta_disco_pct: int = 90             # alerta cuando un disco supera este % de uso
     zbx_soporte_grupo: str = "iTier Soporte"  # grupo de usuarios de Zabbix con acceso a los hosts de los clientes
@@ -211,6 +212,7 @@ class Config:
             kopia_win_sha256=(os.environ.get("ITIER_KOPIA_WIN_SHA256") or "").strip().lower(),
             backup_max_equipos=int(os.environ.get("ITIER_BACKUP_MAX_EQUIPOS", "500")),
             backup_s3_inseguro=os.environ.get("ITIER_BACKUP_S3_INSECURE") == "1",
+            backup_r2_endpoint=os.environ.get("ITIER_BACKUP_R2_ENDPOINT", ""),
             alerta_disco_pct=int(os.environ.get("ITIER_ALERTA_DISCO_PCT", "90")),
             zbx_soporte_grupo=(os.environ.get("ITIER_ZBX_SOPORTE_GROUP", "iTier Soporte") or "iTier Soporte").strip(),
             zbx_public_url=(os.environ.get("ITIER_ZBX_PUBLIC_URL") or "").rstrip("/") or None,

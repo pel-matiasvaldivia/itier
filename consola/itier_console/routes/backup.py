@@ -128,7 +128,7 @@ def ver_clave(request: Request, slug: str, csrf: str = Form(""),
 
 
 @router.post("/clientes/{slug}/backup/s3")
-def guardar_s3(request: Request, slug: str, endpoint: str = Form(""), bucket: str = Form(""), region: str = Form(""),
+def guardar_s3(request: Request, slug: str, proveedor: str = Form("generico"), cuenta: str = Form(""), endpoint: str = Form(""), bucket: str = Form(""), region: str = Form(""),
                access_key: str = Form(""), secret_key: str = Form(""), csrf: str = Form(""),
                user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
     """Bucket S3 del cliente: se prueba (listar, escribir, leer, borrar) y recién entonces se guarda y se activa el modo S3."""
@@ -140,7 +140,7 @@ def guardar_s3(request: Request, slug: str, endpoint: str = Form(""), bucket: st
     else:
         try:
             pasos = s3_svc.guardar_config(conn, request.app.state.cfg, user["user"], cli,
-                                          {"endpoint": endpoint, "bucket": bucket, "region": region, "access_key": access_key, "secret_key": secret_key})
+                                          {"proveedor": proveedor, "cuenta": cuenta, "endpoint": endpoint, "bucket": bucket, "region": region, "access_key": access_key, "secret_key": secret_key})
             backup_svc.clave_inscripcion(conn, cli)
             flash(request, "Bucket guardado. Prueba: " + ", ".join(pasos) + ". Descargá de nuevo el instalador de Windows para los equipos.", "ok")
         except ServiceError as e:
@@ -172,6 +172,26 @@ def ver_clave_equipo(request: Request, slug: str, equipo: str, csrf: str = Form(
                alertas=[], clave=None, reinstalar=[], modo="s3", s3=conf, bk_ok=True, clave_equipo=clave, clave_de=nombre)
     r.headers["Cache-Control"] = "no-store"
     return r
+
+
+@router.post("/backup/{clave}/credenciales")
+async def credenciales(request: Request, clave: str, conn: sqlite3.Connection = Depends(get_db)):
+    """El equipo (modo S3) pide credenciales frescas antes de cada copia, con SU token."""
+    ip = request.client.host if request.client else "?"
+    from ..services import ayuda as ayuda_svc
+    if not ayuda_svc.permitir("bkc-ip:" + ip, 60, 600):
+        return JSONResponse({"error": "Demasiados pedidos."}, status_code=429, headers=_NO_CACHE)
+    cli = backup_svc.cliente_por_clave(conn, clave)
+    try:
+        cuerpo = await request.json()
+        if not cli or backup_svc.modo(cli) != "s3" or not isinstance(cuerpo, dict):
+            raise ServiceError("Clave de backup inválida.")
+        r = s3_svc.renovar_credenciales(conn, request.app.state.cfg, cli, backup_svc.limpiar_equipo(str(cuerpo.get("equipo", ""))), str(cuerpo.get("token", "")))
+    except (ValueError, TypeError):
+        return JSONResponse({"error": "pedido inválido"}, status_code=400, headers=_NO_CACHE)
+    except ServiceError as e:
+        return JSONResponse({"error": e.mensaje}, status_code=404, headers=_NO_CACHE)
+    return JSONResponse(r, headers=_NO_CACHE)
 
 
 @router.post("/backup/{clave}/reporte")
