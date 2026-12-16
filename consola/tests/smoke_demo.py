@@ -1661,21 +1661,10 @@ check("m365 por cliente: se usa la app del cliente en lugar de la general", _ef.
 check("m365 por cliente: un cliente sin app propia usa la general", _m365s.cfg_de(app.state.cfg, {"m365_app_id": None}) is app.state.cfg)
 check("m365 por cliente: client id inválido se rechaza", "36 caracteres" in c.post("/clientes/canal-sa/m365/aplicacion", data={"app_id": "xx", "csrf": csrf_de(c.get("/clientes/canal-sa").text)}, follow_redirects=True).text)
 
-# Mesh propio por cliente
-from itier_console.services import mesh_cliente as _mp  # noqa: E402
-from itier_console.adapters import mesh as _mm  # noqa: E402
+# El soporte remoto es solo el Mesh de iTiers: la ficha no ofrece conectar un servidor propio
 _pg = c.get("/clientes/canal-sa")
-check("mesh propio: la ficha ofrece conectar un servidor propio", "Soporte remoto (MeshCentral)" in _pg.text and "mesh_url" in _pg.text)
-check("mesh propio: una dirección inválida se rechaza", "tiene que ser como https" in c.post("/clientes/canal-sa/mesh", data={"mesh_url": "ftp://x", "mesh_user": "svc", "mesh_clave": "k", "csrf": csrf_de(_pg.text)}, follow_redirects=True).text)
-c.post("/clientes/canal-sa/mesh", data={"mesh_url": "https://remoto.ejemplo.com/thevines/", "mesh_user": "itiers", "mesh_clave": "clave-mesh-1", "csrf": csrf_de(_pg.text)})
-_row = dict(_db.connect(os.environ["ITIER_CONSOLE_DB"]).execute("SELECT * FROM clients WHERE slug='canal-sa'").fetchone())
-check("mesh propio: se guarda la dirección sin barra final y la clave cifrada", _row["mesh_url"] == "https://remoto.ejemplo.com/thevines" and "clave-mesh-1" not in (_row["mesh_pass"] or "") and _mp.externo(_row), _row.get("mesh_url"))
-_cm = _mp.cfg_de(app.state.cfg, _row)
-check("mesh propio: cfg_de usa el servidor y la clave del cliente", _cm.mesh_url == "https://remoto.ejemplo.com/thevines" and _cm.mesh_user == "itiers" and _cm.mesh_password == "clave-mesh-1")
-check("mesh propio: el enlace remoto conserva el dominio de Mesh", _mm.url_remoto(_cm, "ABC123@xyz", "terminal").startswith("https://remoto.ejemplo.com/thevines/?viewmode=12&gotonode=ABC123@xyz"))
-check("mesh propio: un cliente sin servidor propio usa el general", _mp.cfg_de(app.state.cfg, {"mesh_url": None}) is app.state.cfg)
-c.post("/clientes/canal-sa/mesh/quitar", data={"csrf": csrf_de(c.get("/clientes/canal-sa").text)})
-check("mesh propio: quitar vuelve al Mesh de iTiers", not _mp.externo(dict(_db.connect(os.environ["ITIER_CONSOLE_DB"]).execute("SELECT * FROM clients WHERE slug='canal-sa'").fetchone())))
+check("mesh: la ficha ya no ofrece conectar un servidor MeshCentral propio", "Conectar un servidor propio" not in _pg.text and 'name="mesh_url"' not in _pg.text and "/mesh/quitar" not in _pg.text)
+check("mesh: la ruta de servidor propio ya no existe", c.post("/clientes/canal-sa/mesh", data={"mesh_url": "https://x.example.com", "mesh_user": "u", "mesh_clave": "k", "csrf": csrf_de(_pg.text)}).status_code in (404, 405))
 
 # Técnico de cliente: opera solo su empresa
 _pc = c.get("/usuarios")

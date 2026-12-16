@@ -9,7 +9,6 @@ el grupo de Mesh y el grupo de Zabbix del cliente.
 from __future__ import annotations
 
 from ..adapters import glpi as glpi_mod, mesh as mesh_mod, zabbix as zbx_mod
-from . import mesh_cliente as mesh_propio
 
 
 # Montajes internos de contenedores y del sistema: no son discos de nadie y ensucian la lista (p. ej. /usr/sbin/docker-init).
@@ -91,11 +90,11 @@ def listar(cfg, cli: dict, salud: bool = False) -> dict:
                     estado_ci = g.salud_cis([str(ci.get("id")) for ci in cis])
         except Exception:  # noqa: BLE001
             notas.append("inventario")
-    cfg_m = mesh_propio.cfg_de(cfg, cli) if mesh_propio.externo(cli) else cfg
-    if cfg_m.mesh_enabled and (cli.get("mesh_id") or mesh_propio.externo(cli)):
+    cfg_m = cfg
+    if cfg_m.mesh_enabled and cli.get("mesh_id"):
         try:
             with mesh_mod.cliente(cfg_m) as m:
-                for e in m.equipos(None if mesh_propio.externo(cli) else cli["mesh_id"]):
+                for e in m.equipos(cli["mesh_id"]):
                     if e["nombre"]:
                         x = equipo(e["nombre"])
                         x["en_mesh"], x["en_linea"] = True, bool(e["conectado"])

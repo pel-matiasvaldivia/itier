@@ -20,7 +20,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from .. import audit, perf
 from ..adapters import glpi as glpi_mod, mesh as mesh_mod
 from ..deps import flash, get_db, render, require_permiso
-from ..services import ServiceError, equipos as equipos_svc, mesh_cliente as mesh_propio, onboarding
+from ..services import ServiceError, equipos as equipos_svc, onboarding
 
 router = APIRouter()
 
@@ -80,10 +80,6 @@ def remoto(request: Request, slug: str, nodo: str, n: str = "", modo: str = "esc
            conn: sqlite3.Connection = Depends(get_db)):
     cfg = request.app.state.cfg
     cli = onboarding.obtener_cliente_por_slug(conn, slug)
-    try:
-        cfg = mesh_propio.cfg_de(cfg, cli) if cli else cfg
-    except ServiceError:
-        cli = None
     if not cli or not cfg.mesh_enabled or not mesh_mod.nodo_valido(nodo):
         flash(request, "No se puede abrir la conexión remota de ese equipo.", "error")
         return RedirectResponse("/equipos", status_code=303)
