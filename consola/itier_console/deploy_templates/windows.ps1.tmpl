@@ -359,10 +359,10 @@ function Instalar-Backup {
         $args3 = @("--bucket", $r.bucket, "--prefix", $r.prefijo, "--endpoint", $r.endpoint, "--access-key", $r.access_key, "--secret-access-key", $r.secret_key)
         if ($r.region) { $args3 += @("--region", $r.region) }
         if ($r.session_token) { $args3 += @("--session-token", $r.session_token) }
-        & $exe repository connect s3 --config-file $cfgRepo @args3 --no-use-keyring *>> $Log
+        & $exe repository connect s3 --config-file $cfgRepo @args3 *>> $Log
         if ($LASTEXITCODE -ne 0) {
           Anotar "Backup: el repositorio de este equipo no existe todavia, se crea"
-          & $exe repository create s3 --config-file $cfgRepo @args3 --no-use-keyring *>> $Log
+          & $exe repository create s3 --config-file $cfgRepo @args3 *>> $Log
           if ($LASTEXITCODE -ne 0) { throw "kopia repository create termino con codigo $LASTEXITCODE" }
         }
         # Politica local (en modo S3 el equipo es el dueno de su repositorio): retencion, compresion y exclusiones.
@@ -380,7 +380,7 @@ function Instalar-Backup {
         $r.bucket + "|" + $r.prefijo + "|" + $r.endpoint + "|" + $r.region | Set-Content -Path (Join-Path $dirDatos "repo.dest") -Encoding ASCII
       } else {
         & $exe repository connect server --config-file $cfgRepo --url $r.url --server-cert-fingerprint $r.huella `
-          --override-username $r.usuario --override-hostname $r.host --no-use-keyring *>> $Log
+          --override-username $r.usuario --override-hostname $r.host *>> $Log
         if ($LASTEXITCODE -ne 0) { throw "kopia repository connect termino con codigo $LASTEXITCODE" }
       }
     } finally { Remove-Item Env:\KOPIA_PASSWORD -ErrorAction SilentlyContinue }
@@ -420,7 +420,7 @@ try {
       $a3 = @("--bucket", $dest[0], "--prefix", $dest[1], "--endpoint", $dest[2], "--access-key", $c.access_key, "--secret-access-key", $c.secret_key)
       if ($dest[3]) { $a3 += @("--region", $dest[3]) }
       if ($c.session_token) { $a3 += @("--session-token", $c.session_token) }
-      & $exe repository connect s3 --config-file $cfg @a3 --no-use-keyring *>> $log
+      & $exe repository connect s3 --config-file $cfg @a3 *>> $log
       if ($LASTEXITCODE -ne 0) { Anotar "No se pudo reconectar con las credenciales nuevas (codigo $LASTEXITCODE)" }
     } catch { Anotar ("No se pudieron renovar las credenciales: " + $_.Exception.Message) }
     finally { Remove-Item Env:\KOPIA_PASSWORD -ErrorAction SilentlyContinue }

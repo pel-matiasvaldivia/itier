@@ -267,6 +267,7 @@ check("windows: revisa cada agente antes de instalar (falta → instala, viejo �
       and 'Instalar-Msi "glpi-agent"' not in r.text and 'Instalar-Msi "zabbix-agent2"' not in r.text)
 check("windows: ninguna cadena tiene «$variable:» (PowerShell lo toma como unidad/ámbito y el script no arranca)",
       not [l for l in r.text.splitlines() if re.search(r'"[^"\n]*\$(?!env:|Env:)[A-Za-z_]\w*:(?!:)[^"\n]*"', l) and "HKLM:" not in l], str([l for l in r.text.splitlines() if re.search(r'"[^"\n]*\$(?!env:|Env:)[A-Za-z_]\w*:(?!:)[^"\n]*"', l) and "HKLM:" not in l][:3]))
+check("windows: no usa --no-use-keyring (Kopia para Windows no lo conoce)", "--no-use-keyring" not in r.text)
 check("windows: Mesh no se reinstala si ya apunta a nuestro servidor (no pisa la sesión de Mesh)", "-ieq $MeshHost" in r.text)
 pub.post(ruta_rep, data={"host": "pc-ventas-01", "estado": "ok", "glpi_servicio": "activo", "glpi_conexion": "ok",
                          "mesh_servicio": "activo", "mesh_conexion": "ok", "zbx_servicio": "omitido", "zbx_conexion": "omitido"})
@@ -586,7 +587,11 @@ if os.environ.get("MOTO_SERVER"):
         check("backup S3: el equipo recibe bucket, prefijo propio, credenciales, clave y token", _a.status_code == 200 and _ja["modo"] == "s3" and _ja["prefijo"] == "prueba-srl/pc-ventas-01/"
               and _ja["bucket"] == "bucket-s3" and _ja["clave"] and _ja["token"] and "no-store" in _a.headers.get("cache-control", ""), _a.text)
         check("backup S3: cada equipo tiene SU clave de repositorio", _ja["clave"] != _jb["clave"] and _ja["token"] != _jb["token"])
-        check("backup S3: un equipo ya dado de alta no puede pedir de nuevo (409)", _pe3.post(_ru3, json={"equipo": "pc-ventas-01"}).status_code == 409)
+        check("backup S3: un equipo dado de alta que nunca copió puede repetir el alta (el instalador pudo fallar antes de conectar)", _pe3.post(_ru3, json={"equipo": "pc-caja-02"}).status_code == 200)
+        _jb = _pe3.post(_ru3, json={"equipo": "pc-caja-02"}).json()
+        import sqlite3 as _sq3; _dbq = _sq3.connect(os.environ["ITIER_CONSOLE_DB"]); _dbq.execute("UPDATE backup_s3_equipos SET ultimo_reporte='2026-01-01T00:00:00+00:00' WHERE equipo='pc-ventas-01'"); _dbq.commit()
+        check("backup S3: un equipo con copias hechas no puede pedir de nuevo sin autorización (409)", _pe3.post(_ru3, json={"equipo": "pc-ventas-01"}).status_code == 409)
+        _dbq.execute("UPDATE backup_s3_equipos SET ultimo_reporte=NULL WHERE equipo='pc-ventas-01'"); _dbq.commit(); _dbq.close()
         # Kopia real contra el bucket: cada equipo abre SOLO su repositorio
         _K = os.environ.get("KOPIA", "")
         if _K:

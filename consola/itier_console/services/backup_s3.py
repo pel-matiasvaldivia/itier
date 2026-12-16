@@ -138,7 +138,9 @@ def enrolar(conn: sqlite3.Connection, cfg, cli: dict, equipo: str, reinstalacion
     if not conf:
         raise ServiceError("El cliente no tiene bucket configurado.")
     fila = conn.execute("SELECT * FROM backup_s3_equipos WHERE client_id=? AND equipo=?", (cli["id"], equipo)).fetchone()
-    if fila and not reinstalacion:
+    # Un equipo dado de alta que NUNCA informó una copia (p. ej. el instalador falló antes de conectar) no tiene datos que proteger:
+    # puede repetir el alta sin autorización. Con copias ya hechas, hace falta que soporte autorice la reinstalación.
+    if fila and not reinstalacion and fila["ultimo_reporte"] is not None:
         raise ServiceError("Ese equipo ya tiene backup configurado. Pedile a soporte que autorice la reinstalación.")
     if fila:
         clave = _fernet(cfg).decrypt(fila["clave_enc"].encode()).decode()
