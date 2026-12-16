@@ -189,6 +189,16 @@ CREATE TABLE IF NOT EXISTS backup_s3_equipos (
     PRIMARY KEY (client_id, equipo)
 );
 
+-- Qué se copia y qué no (backup en modo bucket): por cliente (equipo = '') y, si hace falta, por equipo.
+CREATE TABLE IF NOT EXISTS backup_politica (
+    client_id   INTEGER NOT NULL,
+    equipo      TEXT    NOT NULL DEFAULT '',
+    rutas       TEXT,                           -- carpetas adicionales a C:/Users, una por línea
+    excluir     TEXT,                           -- exclusiones (tipos de archivo / carpetas / patrones), una por línea
+    actualizado TEXT,
+    PRIMARY KEY (client_id, equipo)
+);
+
 CREATE TABLE IF NOT EXISTS endpoint_reports (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id     INTEGER NOT NULL,

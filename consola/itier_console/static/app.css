@@ -590,3 +590,5 @@ tr.rform td{background:#f8faff}
 .cc-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cc-chip button{border:0;background:none;cursor:pointer;color:inherit;font-size:1rem;line-height:1;padding:0 .2rem}
 .cc-vacio{font-size:.85rem;color:#64748b;padding:.3rem}
+.pol-atajos{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;min-width:0}
+.pol-atajo{max-width:100%;white-space:normal;text-align:left}

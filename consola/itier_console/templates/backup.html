@@ -121,6 +121,44 @@
     {% else %}<p class="muted">Todavía no hay equipos con backup. Se dan de alta solos al correr el instalador de Windows.</p>{% endif %}
   </div>
 
+  {% if modo == 's3' and pol is defined %}
+  <div class="card">
+    <h2>Qué se copia</h2>
+    <p class="small">Siempre se copia <code>{{ pol_ruta }}</code> con todas sus subcarpetas. Podés sumar carpetas de otros programas (por ejemplo, la del sistema contable) y excluir tipos de archivo que no hacen falta.
+      Cada equipo toma los cambios en su próxima copia.</p>
+    {% if puede('backup.config') %}
+    <form method="post" action="/clientes/{{ cli.slug }}/backup/politica" class="form" id="f-pol">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="equipo" value="">
+      <p class="small" style="margin:0"><strong>Para todos los equipos del cliente</strong></p>
+      <label>Carpetas adicionales <span class="muted small">(una por línea, ruta completa)</span>
+        <textarea name="rutas" rows="3" maxlength="3000" placeholder="C:\Abaco\Datos" style="width:100%">{{ pol.rutas|join('\n') }}</textarea></label>
+      <label>No copiar estos tipos de archivo o carpetas <span class="muted small">(separados por coma o por línea)</span>
+        <textarea name="excluir" rows="3" maxlength="3000" placeholder="mp3, mp4, wav, Descargas/" style="width:100%">{{ pol.excluir|join(', ') }}</textarea></label>
+      <div class="pol-atajos small">Agregar: {% for grupo, exts in pol_sugeridas.items() %}<button type="button" class="u-b pol-atajo" data-destino="#f-pol [name=excluir]" data-valor="{{ exts|join(', ') }}">{{ grupo }} ({{ exts|join(', ') }})</button>{% endfor %}</div>
+      <p><button class="u-b" type="submit">Guardar para todo el cliente</button></p>
+    </form>
+    <details style="margin-top:.6rem"><summary><strong>Solo para un equipo</strong> <span class="muted small">— se suma a lo del cliente</span></summary>
+      <form method="post" action="/clientes/{{ cli.slug }}/backup/politica" class="form" id="f-pol-eq">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Equipo
+          <select name="equipo" id="pol-eq" required>
+            <option value="">Elegí…</option>
+            {% for f in r.filas %}<option value="{{ f.equipo }}" data-rutas="{{ (pol_equipos.get(f.equipo, {}).rutas or [])|join('\n') }}" data-excluir="{{ (pol_equipos.get(f.equipo, {}).excluir or [])|join(', ') }}">{{ f.equipo }}{% if pol_equipos.get(f.equipo) %} · con ajustes{% endif %}</option>{% endfor %}
+          </select></label>
+        <label>Carpetas adicionales de este equipo <textarea name="rutas" rows="2" maxlength="3000" placeholder="C:\Abaco\Datos" style="width:100%"></textarea></label>
+        <label>No copiar (solo en este equipo) <textarea name="excluir" rows="2" maxlength="3000" placeholder="mp3, mp4" style="width:100%"></textarea></label>
+        <p class="muted small" style="margin:0">Dejar ambos vacíos quita los ajustes propios del equipo.</p>
+        <p><button class="u-b" type="submit">Guardar para este equipo</button></p>
+      </form>
+    </details>
+    {% else %}
+    <p class="small"><strong>Carpetas adicionales:</strong> {{ pol.rutas|join(', ') or 'ninguna' }}<br><strong>Se excluyen:</strong> {{ pol.excluir|join(', ') or 'solo lo de siempre' }}</p>
+    {% endif %}
+    <details style="margin-top:.4rem"><summary class="small muted">Lo que nunca se copia (temporales, cachés, OneDrive, papelera…)</summary>
+      <p class="small"><code style="overflow-wrap:anywhere">{{ pol_base|join('  ') }}</code></p></details>
+  </div>
+  {% endif %}
+
   {% if modo != 's3' and puede('backup.config') %}
   <div class="card">
     <h2>Administración</h2>

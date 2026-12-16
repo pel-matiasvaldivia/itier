@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import audit, security
 from ..deps import flash, get_db, render, require_permiso
-from ..services import ServiceError, backup as backup_svc, backup_s3 as s3_svc
+from ..services import ServiceError, backup as backup_svc, backup_politica as pol_svc, backup_s3 as s3_svc
 
 router = APIRouter()
 _NO_CACHE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
@@ -43,7 +43,9 @@ def pantalla(request: Request, slug: str, user: dict = Depends(require_permiso("
     return render(request, "backup.html", cli=cli, activo=backup_svc.activo(cli), r=r, error=error, modo=backup_svc.modo(cli), s3=conf or {},
                   bk_ok=cfg.backup_enabled, clave_equipo=None, clave_de=None,
                   alertas=backup_svc.alertas_abiertas(conn, cli["id"]), clave=None,
-                  reinstalar=backup_svc.reinstalaciones_pendientes(conn, cli["id"]))
+                  reinstalar=backup_svc.reinstalaciones_pendientes(conn, cli["id"]),
+                  pol=pol_svc.leer(conn, cli["id"]), pol_equipos=pol_svc.listar_equipos(conn, cli["id"]),
+                  pol_base=pol_svc.EXCLUSIONES_BASE, pol_sugeridas=pol_svc.SUGERIDAS, pol_ruta=pol_svc.RUTA_DEFECTO)
 
 
 def _volver(slug: str):
@@ -125,6 +127,48 @@ def ver_clave(request: Request, slug: str, csrf: str = Form(""),
                error="", alertas=[], clave=clave, reinstalar=[], modo="servidor", s3={}, bk_ok=True, clave_equipo=None, clave_de=None)
     r.headers["Cache-Control"] = "no-store"
     return r
+
+
+@router.post("/clientes/{slug}/backup/politica")
+def guardar_politica(request: Request, slug: str, equipo: str = Form(""), rutas: str = Form(""), excluir: str = Form(""), csrf: str = Form(""),
+                     user: dict = Depends(require_permiso("backup.config")), conn: sqlite3.Connection = Depends(get_db)):
+    """Qué se copia y qué se excluye: para todo el cliente (equipo vacío) o solo para un equipo. Los equipos la toman en su próxima copia."""
+    cli = _cliente(conn, slug)
+    if not cli:
+        return RedirectResponse("/clientes", status_code=303)
+    if not security.verificar_csrf(request.session, csrf):
+        flash(request, "Sesión expirada, reintentá.", "error")
+        return _volver(slug)
+    equipo = backup_svc.limpiar_equipo(equipo)
+    try:
+        pol_svc.guardar(conn, user["user"], cli, equipo, rutas, excluir)
+        flash(request, ("Se guardó para " + (f"el equipo {equipo}" if equipo else "todos los equipos del cliente"))
+              + ". Cada equipo lo aplica en su próxima copia (también los ya instalados, si tienen el instalador nuevo).", "ok")
+    except ServiceError as e:
+        flash(request, e.mensaje, "error")
+    return _volver(slug)
+
+
+@router.post("/backup/{clave}/politica")
+async def politica(request: Request, clave: str, conn: sqlite3.Connection = Depends(get_db)):
+    """El equipo (modo S3) pide qué copiar y qué excluir antes de cada copia, con SU token."""
+    ip = request.client.host if request.client else "?"
+    from ..services import ayuda as ayuda_svc
+    if not ayuda_svc.permitir("bkp-ip:" + ip, 60, 600):
+        return JSONResponse({"error": "Demasiados pedidos."}, status_code=429, headers=_NO_CACHE)
+    cli = backup_svc.cliente_por_clave(conn, clave)
+    try:
+        cuerpo = await request.json()
+        if not cli or backup_svc.modo(cli) != "s3" or not isinstance(cuerpo, dict):
+            raise ServiceError("Clave de backup inválida.")
+        equipo = backup_svc.limpiar_equipo(str(cuerpo.get("equipo", "")))
+        s3_svc.validar_token(conn, cli, equipo, str(cuerpo.get("token", "")))
+        r = pol_svc.efectiva(conn, cli["id"], equipo)
+    except (ValueError, TypeError):
+        return JSONResponse({"error": "pedido inválido"}, status_code=400, headers=_NO_CACHE)
+    except ServiceError as e:
+        return JSONResponse({"error": e.mensaje}, status_code=404, headers=_NO_CACHE)
+    return JSONResponse(r, headers=_NO_CACHE)
 
 
 @router.post("/clientes/{slug}/backup/s3")

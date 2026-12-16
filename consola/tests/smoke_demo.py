@@ -271,6 +271,8 @@ check("windows: no usa --no-use-keyring (Kopia para Windows no lo conoce)", "--n
 check("windows: el backup no corre con ErrorActionPreference=Stop (PowerShell 5.1 cortaria ante el stderr de Kopia antes de crear el repositorio)",
       r.text.count('$ErrorActionPreference = "Continue"') >= 2 and "Windows PowerShell 5.1: con" in r.text)
 check("windows: el instalador muestra su revision (para distinguir un .cmd viejo descargado antes)", "instalador rev " in r.text)
+check("windows: backup.ps1 pide la política (carpetas y exclusiones) y la aplica; restaurar.ps1 trae todas las carpetas copiadas",
+      all(x in r.text for x in ('politica.url', '--clear-ignore', '--add-ignore', 'foreach ($o in $origenes)', 'Group-Object { $_.source.path }', 'La carpeta $ruta no existe')))
 check("windows: Mesh no se reinstala si ya apunta a nuestro servidor (no pisa la sesión de Mesh)", "-ieq $MeshHost" in r.text)
 pub.post(ruta_rep, data={"host": "pc-ventas-01", "estado": "ok", "glpi_servicio": "activo", "glpi_conexion": "ok",
                          "mesh_servicio": "activo", "mesh_conexion": "ok", "zbx_servicio": "omitido", "zbx_conexion": "omitido"})
@@ -595,6 +597,48 @@ if os.environ.get("MOTO_SERVER"):
         import sqlite3 as _sq3; _dbq = _sq3.connect(os.environ["ITIER_CONSOLE_DB"]); _dbq.execute("UPDATE backup_s3_equipos SET ultimo_reporte='2026-01-01T00:00:00+00:00' WHERE equipo='pc-ventas-01'"); _dbq.commit()
         check("backup S3: un equipo con copias hechas no puede pedir de nuevo sin autorización (409)", _pe3.post(_ru3, json={"equipo": "pc-ventas-01"}).status_code == 409)
         _dbq.execute("UPDATE backup_s3_equipos SET ultimo_reporte=NULL WHERE equipo='pc-ventas-01'"); _dbq.commit(); _dbq.close()
+        # --- Qué se copia y qué se excluye (política por cliente y por equipo) ---
+        _ppg = c.get("/clientes/prueba-srl/backup")
+        check("política: la pantalla ofrece carpetas adicionales y exclusiones", "Qué se copia" in _ppg.text and 'name="excluir"' in _ppg.text and 'name="rutas"' in _ppg.text)
+        _csrf_p = csrf_de(_ppg.text)
+        _rp = c.post("/clientes/prueba-srl/backup/politica", data={"equipo": "", "rutas": "C:/Abaco/Datos/", "excluir": "mp3, MP4, .wav, Descargas\\", "csrf": _csrf_p}, follow_redirects=True)
+        check("política: se guarda para todo el cliente", "Se guardó" in _rp.text, _rp.text[:150])
+        _pol_url = _ru3.replace("/enrolar", "/politica")
+        _pa = _pe3.post(_pol_url, json={"equipo": "pc-caja-02", "token": _jb["token"]})
+        _pj = _pa.json() if _pa.status_code == 200 else {}
+        check("política: el equipo recibe C:\\Users + la carpeta del cliente y las exclusiones (sin distinguir mayúsculas)",
+              _pj.get("rutas") == ["C:\\Users", "C:\\Abaco\\Datos"] and "*.[mM][pP]3" in _pj.get("excluir", []) and "*.[wW][aA][vV]" in _pj.get("excluir", [])
+              and "Descargas/" in _pj.get("excluir", []) and "**/$RECYCLE.BIN/" in _pj.get("excluir", []), _pa.text[:200])
+        check("política: con un token ajeno no se entrega", _pe3.post(_pol_url, json={"equipo": "pc-caja-02", "token": "x" * 20}).status_code == 404
+              and _pe3.post(_pol_url, json={"equipo": "pc-ventas-01", "token": _jb["token"]}).status_code == 404)
+        c.post("/clientes/prueba-srl/backup/politica", data={"equipo": "pc-caja-02", "rutas": "D:\\conta", "excluir": "iso", "csrf": _csrf_p})
+        _pb = _pe3.post(_pol_url, json={"equipo": "pc-caja-02", "token": _jb["token"]}).json()
+        _pc = _pe3.post(_pol_url, json={"equipo": "pc-ventas-01", "token": _ja["token"]}).json()
+        check("política: lo de un equipo se suma a lo del cliente y no afecta a los demás",
+              "D:\\conta" in _pb["rutas"] and "C:\\Abaco\\Datos" in _pb["rutas"] and "*.[iI][sS][oO]" in _pb["excluir"] and "D:\\conta" not in _pc["rutas"] and "*.[iI][sS][oO]" not in _pc["excluir"], str(_pb))
+        for _mal in ("..\\x", "relativa", "C:\\a:b"):
+            check(f"política: rechaza la carpeta «{_mal}»", "Carpeta no válida" in c.post("/clientes/prueba-srl/backup/politica", data={"equipo": "", "rutas": _mal, "excluir": "", "csrf": _csrf_p}, follow_redirects=True).text)
+        check("política: rechaza una exclusión peligrosa", "Exclusión no válida" in c.post("/clientes/prueba-srl/backup/politica", data={"equipo": "", "rutas": "", "excluir": "!x; $(calc)", "csrf": _csrf_p}, follow_redirects=True).text)
+        c.post("/clientes/prueba-srl/backup/politica", data={"equipo": "", "rutas": "C:/Abaco/Datos/", "excluir": "mp3, MP4, .wav, Descargas\\", "csrf": _csrf_p})
+        _K = os.environ.get("KOPIA", "")
+        if _K:
+            # Kopia real: las exclusiones calculadas por la consola dejan afuera .mp3/.MP4 en cualquier carpeta, y el resto se copia
+            import tempfile as _tf, subprocess as _sp
+            _d = _tf.mkdtemp(); _src = os.path.join(_d, "src"); os.makedirs(os.path.join(_src, "sub")); os.makedirs(os.path.join(_src, "Descargas"))
+            for _n in ("a.txt", "sub/b.MP3", "c.mp4", "d.WAV", "e.docx", "Descargas/q.txt"):
+                open(os.path.join(_src, _n), "w").write("x")
+            _ke = {**os.environ, "KOPIA_PASSWORD": "pw-test-123", "KOPIA_CHECK_FOR_UPDATES": "false"}; _kc = ["--config-file", os.path.join(_d, "k.cfg")]
+            _sp.run([_K, *_kc, "repository", "create", "filesystem", "--path", os.path.join(_d, "repo")], env=_ke, capture_output=True)
+            _sp.run([_K, *_kc, "policy", "set", "--global", "--clear-ignore"], env=_ke, capture_output=True)
+            _args = [x for t in _pj["excluir"] for x in ("--add-ignore", t)]
+            _sp.run([_K, *_kc, "policy", "set", "--global", *_args], env=_ke, capture_output=True)
+            _sp.run([_K, *_kc, "snapshot", "create", _src], env=_ke, capture_output=True)
+            _sl = _sp.run([_K, *_kc, "snapshot", "list", "--json"], env=_ke, capture_output=True, text=True)
+            _obj = json.loads(_sl.stdout)[-1]["rootEntry"]["obj"]
+            _ls = _sp.run([_K, *_kc, "ls", "-l", _obj], env=_ke, capture_output=True, text=True).stdout
+            _ls2 = _sp.run([_K, *_kc, "ls", _obj + "/sub"], env=_ke, capture_output=True, text=True).stdout
+            check("política con Kopia real: se copian a.txt y e.docx; quedan afuera mp3/MP3, mp4, WAV y la carpeta Descargas",
+                  "a.txt" in _ls and "e.docx" in _ls and "c.mp4" not in _ls and "d.WAV" not in _ls and "Descargas" not in _ls and "b.MP3" not in _ls2, _ls + _ls2)
         # Kopia real contra el bucket: cada equipo abre SOLO su repositorio
         _K = os.environ.get("KOPIA", "")
         if _K:
@@ -1723,7 +1767,7 @@ tcl.post("/clientes/canal-sa/mesh", data={"mesh_url": "https://x.example.com", "
 check("instaladores: el técnico del cliente entra a los de SU empresa", tcl.get("/clientes/canal-sa/instaladores").url.path == "/clientes/canal-sa/instaladores")
 check("instaladores: ve las copias de SU empresa pero no las de otra", "Copias de seguridad (Kopia)" in tcl.get("/clientes/canal-sa/instaladores").text and tcl.get("/clientes/canal-sa/backup").url.path == "/clientes/canal-sa/backup" and tcl.get("/clientes/otra-empresa-sa/backup").url.path != "/clientes/otra-empresa-sa/backup" and tcl.get("/clientes/otra-empresa-sa/instaladores").url.path != "/clientes/otra-empresa-sa/instaladores")
 _bk = lambda cl, ruta, **d: cl.post(f"/clientes/canal-sa/backup/{ruta}", data=dict(d, csrf=csrf_de(cl.get("/clientes/canal-sa/backup").text)))
-check("backup: el técnico NO puede configurar (S3, activar, rotar, clave del repo)", all("no tiene permiso" in _bk(tcl, r).text for r in ("s3", "activar", "rotar", "clave", "mantenimiento")))
+check("backup: el técnico NO puede configurar (S3, activar, rotar, clave del repo)", all("no tiene permiso" in _bk(tcl, r).text for r in ("s3", "activar", "rotar", "clave", "mantenimiento", "politica")))
 check("backup: el técnico no ve el formulario del bucket", 'action="/clientes/canal-sa/backup/s3"' not in tcl.get("/clientes/canal-sa/backup").text)
 check("backup: no puede actuar sobre otro cliente", tcl.post("/clientes/otra-empresa-sa/backup/activar", data={"csrf": csrf_de(tcl.get("/clientes/canal-sa/backup").text)}).url.path != "/clientes/otra-empresa-sa/backup")
 check("instaladores: ve el botón en la ficha de su empresa", "/clientes/canal-sa/instaladores" in tcl.get("/clientes/canal-sa").text)

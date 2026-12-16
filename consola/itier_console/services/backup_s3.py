@@ -120,6 +120,13 @@ def credenciales_equipo(conf: dict, cli: dict, equipo: str) -> dict:
     return {"access_key": conf["access_key"], "secret_key": conf["secret_key"], "session_token": "", "expira": 0}
 
 
+def validar_token(conn: sqlite3.Connection, cli: dict, equipo: str, token: str) -> None:
+    """El token es el de ESE equipo (el mismo con el que informa sus copias). Un equipo revocado ya no existe y no recibe nada."""
+    r = conn.execute("SELECT token_reporte FROM backup_s3_equipos WHERE client_id=? AND equipo=?", (cli["id"], equipo)).fetchone()
+    if not r or not hmac.compare_digest(r["token_reporte"], token or ""):
+        raise ServiceError("Token inválido.")
+
+
 def renovar_credenciales(conn: sqlite3.Connection, cfg, cli: dict, equipo: str, token: str) -> dict:
     """El equipo pide credenciales frescas antes de cada copia (con SU token). Un equipo revocado no recibe nada."""
     r = conn.execute("SELECT token_reporte FROM backup_s3_equipos WHERE client_id=? AND equipo=?", (cli["id"], equipo)).fetchone()

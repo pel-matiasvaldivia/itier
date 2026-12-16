@@ -84,3 +84,21 @@ document.addEventListener("click", function (ev) {
     if (ev.key === "Enter" && ev.target.classList && ev.target.classList.contains("cc-q")) ev.preventDefault();
   });
 })();
+
+/* Backup: atajos que agregan tipos de archivo al campo de exclusiones y selección de equipo que carga sus ajustes. */
+(function () {
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest(".pol-atajo");
+    if (!b) return;
+    var t = document.querySelector(b.getAttribute("data-destino")); if (!t) return;
+    var actuales = t.value.split(/[,\n;]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    b.getAttribute("data-valor").split(",").forEach(function (v) { v = v.trim(); if (v && actuales.map(function (a) { return a.toLowerCase(); }).indexOf(v.toLowerCase()) < 0) actuales.push(v); });
+    t.value = actuales.join(", ");
+  });
+  document.addEventListener("change", function (ev) {
+    if (ev.target.id !== "pol-eq") return;
+    var o = ev.target.selectedOptions[0], f = ev.target.form; if (!o || !f) return;
+    f.querySelector("[name=rutas]").value = o.getAttribute("data-rutas") || "";
+    f.querySelector("[name=excluir]").value = o.getAttribute("data-excluir") || "";
+  });
+})();

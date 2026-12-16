@@ -391,6 +391,11 @@ function Instalar-Backup {
   # La configuracion guarda la clave: solo SYSTEM y Administradores.
   & icacls $dirDatos /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
+  # Modo bucket: de donde el equipo pide, antes de cada copia, que carpetas copiar y que excluir (se escribe en cada corrida: los equipos ya instalados lo reciben al volver a correr el instalador).
+  if (Test-Path (Join-Path $dirDatos "reporte.token")) {
+    ($BackupUrl -replace "/enrolar$", "/politica") | Set-Content -Path (Join-Path $dirDatos "politica.url") -Encoding ASCII
+  }
+
   # 3) Script de copia: instantanea VSS (archivos abiertos), ruta constante, y limpieza al final.
   $script = Join-Path $dirDatos "backup.ps1"
   $contenido = @'
@@ -403,17 +408,16 @@ function Anotar([string]$t) { Add-Content -Path $log -Value ("{0} {1}" -f (Get-D
 if ((Test-Path $log) -and ((Get-Item $log).Length -gt 5MB)) { Move-Item $log "$log.1" -Force }
 New-Item -ItemType Directory -Force -Path (Split-Path $enlace) | Out-Null
 if (Test-Path $enlace) { cmd /c rmdir "$enlace" | Out-Null }
-$sombra = $null; $origen = "C:\Users"
+$sombra = $null
 try {
   $r = (Get-WmiObject -List Win32_ShadowCopy).Create("C:\", "ClientAccessible")
   if ($r.ReturnValue -eq 0) {
     $sombra = Get-WmiObject Win32_ShadowCopy | Where-Object { $_.ID -eq $r.ShadowID }
     cmd /c mklink /d "$enlace" ($sombra.DeviceObject + "\") | Out-Null
-    if (Test-Path (Join-Path $enlace "Users")) { $origen = Join-Path $enlace "Users" }
   }
-  if ($origen -eq "C:\Users") { Anotar "VSS no disponible: copia directa de C:\Users (los archivos abiertos pueden saltearse)" }
-  # Modo S3: credenciales frescas de la consola (con el token de ESTE equipo) y reconexion. Si la consola no responde, se intenta con las que hay.
+  if (-not (Test-Path (Join-Path $enlace "Users"))) { Anotar "VSS no disponible: copia directa (los archivos abiertos pueden saltearse)" }
   $dirK0 = Join-Path $env:ProgramData "iTier\kopia"
+  # Modo S3: credenciales frescas de la consola (con el token de ESTE equipo) y reconexion. Si la consola no responde, se intenta con las que hay.
   if (Test-Path (Join-Path $dirK0 "credenciales.url")) {
     try {
       $cuerpoC = @{ equipo = (Get-Content (Join-Path $dirK0 "equipo.txt") -Raw).Trim(); token = (Get-Content (Join-Path $dirK0 "reporte.token") -Raw).Trim() } | ConvertTo-Json
@@ -428,20 +432,64 @@ try {
     } catch { Anotar ("No se pudieron renovar las credenciales: " + $_.Exception.Message) }
     finally { Remove-Item Env:\KOPIA_PASSWORD -ErrorAction SilentlyContinue }
   }
-  Anotar "Iniciando copia de $origen"
+  # Politica: que carpetas copiar y que excluir (la define la consola por cliente / equipo). Sin respuesta se usa la ultima guardada;
+  # sin ninguna, solo C:\Users y las exclusiones que dejo el instalador.
+  $rutas = @("C:\Users"); $excluir = @()
+  $polJson = Join-Path $dirK0 "politica.json"
+  if (Test-Path (Join-Path $dirK0 "politica.url")) {
+    try {
+      $cuerpoP = @{ equipo = (Get-Content (Join-Path $dirK0 "equipo.txt") -Raw).Trim(); token = (Get-Content (Join-Path $dirK0 "reporte.token") -Raw).Trim() } | ConvertTo-Json
+      $pol = Invoke-RestMethod -Method Post -Uri (Get-Content (Join-Path $dirK0 "politica.url") -Raw).Trim() -ContentType "application/json" -Body $cuerpoP -UseBasicParsing
+      if ($pol.rutas) { ($pol | ConvertTo-Json -Depth 4) | Set-Content -Path $polJson -Encoding UTF8 }
+    } catch { Anotar ("No se pudo pedir la politica de copia (se usa la ultima guardada): " + $_.Exception.Message) }
+    if (Test-Path $polJson) {
+      try {
+        $pol = Get-Content $polJson -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($pol.rutas) { $rutas = @($pol.rutas) }
+        if ($pol.excluir) { $excluir = @($pol.excluir) }
+      } catch { Anotar ("La politica guardada no se pudo leer: " + $_.Exception.Message) }
+    }
+    if ($excluir.Count -gt 0) {
+      # En dos pasos: con --clear-ignore y --add-ignore juntos Kopia no aplica las exclusiones.
+      & $exe policy set --global --config-file $cfg --clear-ignore *>> $log
+      $aIgn = @(); foreach ($x in $excluir) { $aIgn += @("--add-ignore", $x) }
+      & $exe policy set --global --config-file $cfg @aIgn *>> $log
+      if ($LASTEXITCODE -ne 0) { Anotar "No se pudieron aplicar las exclusiones (codigo $LASTEXITCODE)" }
+    }
+  }
+  # Cada carpeta de C:\ se copia desde la instantanea VSS (ruta constante); las de otras unidades, directo.
+  $origenes = @()
+  foreach ($ruta in $rutas) {
+    $o = $ruta
+    if ($sombra -and ($ruta -match '^[Cc]:\\')) {
+      $viaVss = Join-Path $enlace $ruta.Substring(3)
+      if (Test-Path $viaVss) { $o = $viaVss }
+    }
+    if (Test-Path $o) { $origenes += $o } else { Anotar "La carpeta $ruta no existe en este equipo: se omite" }
+  }
   $inicio = (Get-Date).ToUniversalTime().ToString("s")
-  & $exe snapshot create $origen --config-file $cfg *>> $log
-  $codigo = $LASTEXITCODE
-  Anotar "Fin de la copia (codigo $codigo)"
+  $codigo = 0
+  foreach ($o in $origenes) {
+    Anotar "Iniciando copia de $o"
+    & $exe snapshot create $o --config-file $cfg *>> $log
+    $cod = $LASTEXITCODE
+    Anotar "Fin de la copia de $o (codigo $cod)"
+    if ($cod -ne 0 -and $codigo -eq 0) { $codigo = $cod }
+  }
+  if ($origenes.Count -eq 0) { Anotar "No hay ninguna carpeta para copiar"; $codigo = 1 }
   # Modo S3: se informa el resultado a la consola (la consola no abre el repositorio). Sin red o sin consola, no pasa nada.
   $dirK = Join-Path $env:ProgramData "iTier\kopia"
   if (Test-Path (Join-Path $dirK "reporte.token")) {
     try {
-      $ultima = (& $exe snapshot list $origen --json --config-file $cfg | ConvertFrom-Json | Select-Object -Last 1)
-      $resumen = $ultima.rootEntry.summ
+      $bytes = [int64]0; $fallidos = 0
+      foreach ($o in $origenes) {
+        try {
+          $u = (& $exe snapshot list $o --json --config-file $cfg | ConvertFrom-Json | Select-Object -Last 1)
+          if ($u -and $u.rootEntry.summ) { $bytes += [int64]$u.rootEntry.summ.size; $fallidos += [int]$u.rootEntry.summ.numFailed }
+        } catch { }
+      }
       $cuerpo = @{ equipo = (Get-Content (Join-Path $dirK "equipo.txt") -Raw).Trim(); token = (Get-Content (Join-Path $dirK "reporte.token") -Raw).Trim();
-                   ok = ($codigo -eq 0); inicio = $(if ($ultima) { [DateTimeOffset]::Parse($ultima.startTime.ToString("o")).UtcDateTime.ToString("s") } else { $inicio });
-                   bytes = $(if ($resumen) { [int64]$resumen.size } else { 0 }); fallidos = $(if ($resumen) { [int]$resumen.numFailed } else { 0 }) } | ConvertTo-Json
+                   ok = ($codigo -eq 0); inicio = $inicio; bytes = $bytes; fallidos = $fallidos } | ConvertTo-Json
       Invoke-RestMethod -Method Post -Uri (Get-Content (Join-Path $dirK "reporte.url") -Raw).Trim() -ContentType "application/json" -Body $cuerpo -UseBasicParsing | Out-Null
     } catch { Anotar ("No se pudo informar el resultado a la consola: " + $_.Exception.Message) }
   }
@@ -457,31 +505,42 @@ try {
   $rest = Join-Path $dirKopia "restaurar.ps1"
   $contenidoRest = @'
 <#
-  Restaura los datos de este equipo desde su ultima copia en C:\Restauracion-iTier (no pisa C:\Users).
+  Restaura los datos de este equipo desde su ultima copia, SIN pisar nada: cada carpeta copiada va a una subcarpeta de C:\Restauracion-iTier
+  (Users, y las carpetas adicionales que tenga el equipo, por ejemplo Abaco_Datos).
   Uso (PowerShell como Administrador):
-    restaurar.ps1                       restaura todo (C:\Users de la copia)
-    restaurar.ps1 -Carpeta ceci         solo el perfil de esa persona
+    restaurar.ps1                       restaura todo lo copiado
+    restaurar.ps1 -Origen Users         solo esa carpeta copiada (nombre de la subcarpeta; -Listar los muestra)
+    restaurar.ps1 -Carpeta ceci         solo el perfil de esa persona (dentro de Users)
     restaurar.ps1 -Listar               muestra las copias disponibles
 #>
-param([string]$Carpeta = "", [string]$Destino = "C:\Restauracion-iTier", [switch]$Listar)
+param([string]$Carpeta = "", [string]$Origen = "", [string]$Destino = "C:\Restauracion-iTier", [switch]$Listar)
 $ErrorActionPreference = "Stop"
 $exe = Join-Path $env:ProgramFiles "iTier\kopia\kopia.exe"
 $cfg = Join-Path $env:ProgramData "iTier\kopia\repository.config"
-$copias = & $exe snapshot list --all --json --config-file $cfg | ConvertFrom-Json |
-  Where-Object { $_.source.path -like "*\Users" } | Sort-Object startTime
-if (-not $copias) { throw "No hay copias de este equipo en el servidor." }
-if ($Listar) { $copias | ForEach-Object { "{0}  {1}  {2}" -f $_.startTime, $_.id, $_.source.path }; return }
-$ultima = $copias[-1]
-$origen = $ultima.id
-if ($Carpeta -ne "") {
-  if ($Carpeta -notmatch '^[A-Za-z0-9._ -]+$') { throw "Nombre de carpeta no valido." }
-  $origen = $ultima.id + "/" + $Carpeta
+function Etiqueta([string]$ruta) { return (($ruta -replace '^.*\\vss\\C\\', '') -replace '^[A-Za-z]:\\', '' -replace '[:\\/]+', '_').Trim('_') }
+$todas = @(& $exe snapshot list --all --json --config-file $cfg | ConvertFrom-Json)
+if (-not $todas) { throw "No hay copias de este equipo en el repositorio." }
+if ($Listar) { $todas | Sort-Object startTime | ForEach-Object { "{0}  {1}  {2}  ({3})" -f $_.startTime, $_.id, (Etiqueta $_.source.path), $_.source.path }; return }
+$hecho = $false
+foreach ($g in ($todas | Group-Object { $_.source.path })) {
+  $ultima = $g.Group | Sort-Object startTime | Select-Object -Last 1
+  $et = Etiqueta $g.Name
+  if ($Origen -ne "" -and $et -ne $Origen) { continue }
+  $desde = $ultima.id
+  if ($Carpeta -ne "") {
+    if ($et -ne "Users") { continue }
+    if ($Carpeta -notmatch '^[A-Za-z0-9._ -]+$') { throw "Nombre de carpeta no valido." }
+    $desde = $ultima.id + "/" + $Carpeta
+  }
+  $dest = Join-Path $Destino $et
+  New-Item -ItemType Directory -Force -Path $dest | Out-Null
+  Write-Host ("Restaurando {0} (copia del {1}) en {2} ..." -f $et, $ultima.startTime, $dest)
+  & $exe restore $desde $dest --config-file $cfg
+  if ($LASTEXITCODE -ne 0) { throw "kopia restore termino con codigo $LASTEXITCODE" }
+  $hecho = $true
 }
-New-Item -ItemType Directory -Force -Path $Destino | Out-Null
-Write-Host ("Restaurando la copia del {0} en {1} ..." -f $ultima.startTime, $Destino)
-& $exe restore $origen $Destino --config-file $cfg
-if ($LASTEXITCODE -ne 0) { throw "kopia restore termino con codigo $LASTEXITCODE" }
-Write-Host "Listo. Revise el contenido y copie lo que haga falta a los perfiles nuevos."
+if (-not $hecho) { throw "No se encontro lo que se pidio. Use -Listar para ver las copias disponibles." }
+Write-Host "Listo. Revise el contenido y copie lo que haga falta a su lugar."
 '@
   Set-Content -Path $rest -Value $contenidoRest -Encoding ASCII
 
