@@ -15,7 +15,7 @@
 
   <div class="d-tabs">
     {% if puede('equipos') %}<a class="pri" href="/equipos?cliente={{ cli.slug }}">🖥 Equipos y alertas</a>{% endif %}
-    {% if puede('instaladores') %}<a href="/clientes/{{ cli.slug }}/instaladores">📦 Instaladores</a><a href="/clientes/{{ cli.slug }}/despliegue">💿 Despliegue de Windows</a>{% endif %}
+    {% if puede('instaladores.cliente') %}<a href="/clientes/{{ cli.slug }}/instaladores">📦 Instaladores</a><a href="/clientes/{{ cli.slug }}/despliegue">💿 Despliegue de Windows</a>{% endif %}
     {% if puede('curacion') %}<a href="/clientes/{{ cli.slug }}/criticidad">🎯 Criticidad (CMDB)</a>{% endif %}
     {% if puede('descubrimiento') %}<a href="/clientes/{{ cli.slug }}/descubrimiento">📡 Descubrimiento de red</a>{% endif %}
     {% if puede('agentes') %}<a href="/clientes/{{ cli.slug }}/agentes">📈 Agentes de Zabbix</a>{% endif %}
@@ -96,7 +96,7 @@
         </p>
         <p class="muted">Los instaladores ya vienen con todos los valores de este cliente: un instalador para los equipos Windows (GLPI + soporte remoto)
           y, si contrata monitoreo avanzado, un comando para el appliance.</p>
-        {% if puede('instaladores') %}<div class="acciones"><a class="u-btn" href="/clientes/{{ cli.slug }}/instaladores" style="text-decoration:none">Ir a instaladores →</a></div>
+        {% if puede('instaladores.cliente') %}<div class="acciones"><a class="u-btn" href="/clientes/{{ cli.slug }}/instaladores" style="text-decoration:none">Ir a instaladores →</a></div>
 
         <details style="margin-top:1.1rem">
           <summary class="muted small">Configuración manual del appliance (avanzado)</summary>

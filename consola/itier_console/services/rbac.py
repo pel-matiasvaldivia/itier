@@ -19,7 +19,7 @@ ROLES = {
     "admin_cliente": "Administrador de cliente",
 }
 
-# Roles que trabajan SOLO sobre un cliente (users.scope_client_id): no tienen cuentas en GLPI/Zabbix/Mesh de iTiers.
+# Roles que trabajan SOLO sobre un cliente (users.scope_client_id): tienen cuentas solo el técnico de cliente (GLPI y Mesh, limitadas a su empresa).
 DE_UN_CLIENTE = {"tecnico_cliente", "pm_cliente", "admin_cliente"}
 
 # Quién puede dar de alta (invitar) a quién dentro de su empresa. El administrador de iTiers puede con todos.
@@ -31,9 +31,11 @@ PUEDE_INVITAR = {
 
 # «reportes» (horas y rentabilidad) no está en ningún rol salvo admin (= todo): maneja plata.
 _TODOS = {"tablero", "tickets", "equipos", "equipos.remoto", "clientes.ver", "m365", "gws", "activos", "red"}
-_PM = _TODOS | {"red.editar", "clientes.editar", "instaladores", "descubrimiento", "curacion", "agentes", "auditoria", "bandeja", "m365.eliminar", "gws.eliminar", "activos.eliminar"}
+_PM = _TODOS | {"red.editar", "clientes.editar", "instaladores", "descubrimiento", "curacion", "agentes", "instaladores.cliente", "auditoria", "bandeja", "m365.eliminar", "gws.eliminar", "activos.eliminar"}
 
-_CLIENTE = {"tickets", "equipos", "equipos.remoto", "clientes.ver", "m365", "gws", "activos", "red"}
+# «instaladores.cliente»: bajar/generar los instaladores y enlaces para sumar equipos de SU empresa (no incluye backup:
+# claves, reinstalación y servidor de backup siguen siendo «instaladores», solo de iTiers).
+_CLIENTE = {"tickets", "equipos", "equipos.remoto", "clientes.ver", "m365", "gws", "activos", "red", "instaladores.cliente"}
 
 # PM y administrador de cliente: además configuran su propia empresa (Microsoft 365, Google Workspace, Mesh, canales)
 # y gestionan a su equipo de TI. El administrador puede invitar a todos los roles de cliente; el PM, solo técnicos.

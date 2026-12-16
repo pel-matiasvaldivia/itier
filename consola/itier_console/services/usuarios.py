@@ -62,27 +62,55 @@ def _estado(ok: str, ya: str = "") -> str:
     return f"ok{' (' + ya + ')' if ya else ''}"
 
 
-def _aprovisionar(conn, cfg, u: dict, clave: str) -> dict[str, str]:
-    """Crea/actualiza la cuenta en GLPI, Zabbix y Mesh con `clave`. Devuelve el estado por sistema."""
-    estados: dict[str, str] = {}
-    if u["rol"] == "tecnico_cliente" and u.get("scope_client_id") and cfg.glpi_configurado:
-        # Único caso con cuenta propia: el técnico del cliente, SOLO en GLPI y limitado a la entidad de su empresa,
-        # para que se le puedan asignar tickets de ese cliente (GLPI solo asigna a usuarios de GLPI).
+def _mesh_aplica(rol: str) -> bool:
+    """Tienen cuenta en Mesh el personal de iTiers y el técnico de cliente (solo sobre el grupo de su empresa)."""
+    return not rbac.es_de_un_cliente(rol) or rol == "tecnico_cliente"
+
+
+def _mesh_alta(conn, m, u: dict, clave: str, cfg, reset_next_login: bool = True) -> str:
+    if u["rol"] == "tecnico_cliente":
+        c = conn.execute("SELECT mesh_id FROM clients WHERE id=?", (u.get("scope_client_id"),)).fetchone()
+        if not c or not c["mesh_id"]:
+            raise AdapterError("mesh", "el cliente todavía no tiene grupo de equipos en Mesh: generá sus instaladores primero")
+        return m.asegurar_usuario_cliente(u["username"], clave, u.get("email") or "", c["mesh_id"], reset_next_login)
+    return m.asegurar_usuario(u["username"], clave, u.get("email") or "", u["rol"], cfg.mesh_support_group, reset_next_login)
+
+
+def _aprovisionar_tecnico_cliente(conn, cfg, u: dict, clave: str) -> dict[str, str]:
+    """Técnico de Equipo Técnico: cuenta en GLPI (perfil Technician, solo la entidad de su cliente, para poder asignarle
+    tickets) y en MeshCentral (solo el grupo de equipos de su cliente, para el control remoto). Sin Zabbix."""
+    estados = {"glpi": "no configurado", "zbx": "no aplica", "mesh": "no configurado"}
+    if cfg.glpi_configurado:
         ent = conn.execute("SELECT glpi_entity_id FROM clients WHERE id=?", (u["scope_client_id"],)).fetchone()
-        if ent and ent["glpi_entity_id"]:
+        if not ent or not ent["glpi_entity_id"]:
+            estados["glpi"] = "error: el cliente no tiene entidad en GLPI"
+        else:
             try:
                 with glpi_mod.cliente(cfg) as g:
                     gid, que = g.asegurar_usuario(u["username"], clave, u["email"], u.get("nombre") or u["username"],
                                                   "tecnico", entidad=str(ent["glpi_entity_id"]))
                 conn.execute("UPDATE users SET glpi_user_id=? WHERE id=?", (gid, u["id"]))
-                estados = {"glpi": "ok (solo la entidad de su cliente)" if que == "creado" else "ok (ya existía: clave y perfil actualizados)",
-                           "zbx": "no aplica", "mesh": "no aplica"}
+                estados["glpi"] = "ok (solo la entidad de su cliente)" if que == "creado" else "ok (ya existía: clave y perfil actualizados)"
             except (AdapterError, KeyError, TypeError) as e:
-                estados = {"glpi": f"error: {getattr(e, 'detalle', e)}"[:300], "zbx": "no aplica", "mesh": "no aplica"}
-            conn.execute("UPDATE users SET sync_glpi=?, sync_zbx=?, sync_mesh=? WHERE id=?", (*estados.values(), u["id"]))
-            conn.commit()
-            return estados
-    if rbac.es_de_un_cliente(u["rol"]):     # trabaja solo desde la consola y solo sobre su empresa: sin cuentas propias en los sistemas
+                estados["glpi"] = f"error: {getattr(e, 'detalle', e)}"[:300]
+    if cfg.mesh_enabled:
+        try:
+            with mesh_mod.cliente(cfg) as m:
+                que = _mesh_alta(conn, m, u, clave, cfg)
+            estados["mesh"] = "ok (solo el grupo de su cliente)" if que == "creado" else "existente: la clave de Mesh no se pudo sincronizar (cambiala en Mesh)"
+        except AdapterError as e:
+            estados["mesh"] = f"error: {e.detalle}"[:300]
+    conn.execute("UPDATE users SET sync_glpi=?, sync_zbx=?, sync_mesh=? WHERE id=?", (*estados.values(), u["id"]))
+    conn.commit()
+    return estados
+
+
+def _aprovisionar(conn, cfg, u: dict, clave: str) -> dict[str, str]:
+    """Crea/actualiza la cuenta en GLPI, Zabbix y Mesh con `clave`. Devuelve el estado por sistema."""
+    estados: dict[str, str] = {}
+    if u["rol"] == "tecnico_cliente" and u.get("scope_client_id"):
+        return _aprovisionar_tecnico_cliente(conn, cfg, u, clave)
+    if rbac.es_de_un_cliente(u["rol"]):     # PM / administrador de cliente: solo la consola, sobre su empresa
         estados = {"glpi": "no aplica", "zbx": "no aplica", "mesh": "no aplica"}
         conn.execute("UPDATE users SET sync_glpi=?, sync_zbx=?, sync_mesh=? WHERE id=?", (*estados.values(), u["id"]))
         conn.commit()
@@ -167,7 +195,7 @@ def reiniciar_clave(conn: sqlite3.Connection, cfg, actor: str, uid: int) -> tupl
     conn.execute("UPDATE users SET password_hash=?, must_change_pw=1, failed_count=0, locked_until=NULL WHERE id=?",
                  (security.hash_password(clave), uid))
     conn.commit()
-    if cfg.mesh_enabled and not rbac.es_de_un_cliente(u["rol"]):
+    if cfg.mesh_enabled and _mesh_aplica(u["rol"]):
         try:
             with mesh_mod.cliente(cfg) as m:
                 m.eliminar_usuario(u["username"])
@@ -210,7 +238,7 @@ def propagar_clave(conn: sqlite3.Connection, cfg, uid: int, nueva: str) -> dict[
                     m.eliminar_usuario(u["username"])
                 except AdapterError:
                     pass                            # si ya no existía, el alta lo crea
-                m.asegurar_usuario(u["username"], nueva, u.get("email") or "", u["rol"], cfg.mesh_support_group, reset_next_login=False)
+                _mesh_alta(conn, m, u, nueva, cfg, reset_next_login=False)
             estados["mesh"] = "ok"
         except AdapterError as e:
             estados["mesh"] = f"error: {e.detalle}"[:300]
@@ -233,20 +261,26 @@ def cambiar_rol(conn: sqlite3.Connection, cfg, actor: str, uid: int, rol: str) -
     conn.execute("UPDATE users SET rol=?, is_admin=? WHERE id=?", (rol, int(rol == "admin"), uid))
     resultado: dict[str, str] = {}
     if rbac.es_de_un_cliente(rol):
-        # Equipo Técnico: solo el técnico de cliente tiene cuenta en GLPI (limitada a la entidad de su empresa).
-        if cfg.glpi_configurado:
-            try:
-                with glpi_mod.cliente(cfg) as g:
-                    if rol == "tecnico_cliente" and not u.get("glpi_user_id"):
-                        fila = dict(u, rol=rol)
-                        est = _aprovisionar(conn, cfg, fila, generar_clave())   # clave solo para GLPI; entra a la consola con la suya
-                        resultado["glpi"] = est.get("glpi", "no aplica")
-                    elif rol != "tecnico_cliente" and u.get("glpi_user_id"):
+        # Equipo Técnico: solo el técnico de cliente tiene cuentas (GLPI y Mesh, limitadas a su empresa).
+        if rol == "tecnico_cliente" and u["rol"] != "tecnico_cliente":
+            est = _aprovisionar(conn, cfg, dict(u, rol=rol), generar_clave())   # clave solo para esas cuentas; a la consola entra con la suya
+            resultado.update({k: est[k] for k in ("glpi", "mesh") if k in est})
+        elif rol != "tecnico_cliente" and u["rol"] == "tecnico_cliente":
+            if cfg.glpi_configurado and u.get("glpi_user_id"):
+                try:
+                    with glpi_mod.cliente(cfg) as g:
                         g.eliminar_usuario(u["glpi_user_id"])
-                        conn.execute("UPDATE users SET glpi_user_id=NULL WHERE id=?", (uid,))
-                        resultado["glpi"] = "no aplica"
-            except AdapterError as e:
-                resultado["glpi"] = f"error: {e.detalle}"[:300]
+                    conn.execute("UPDATE users SET glpi_user_id=NULL WHERE id=?", (uid,))
+                    resultado["glpi"] = "no aplica"
+                except AdapterError as e:
+                    resultado["glpi"] = f"error: {e.detalle}"[:300]
+            if cfg.mesh_enabled:
+                try:
+                    with mesh_mod.cliente(cfg) as m:
+                        m.eliminar_usuario(u["username"])
+                    resultado["mesh"] = "no aplica"
+                except AdapterError as e:
+                    resultado["mesh"] = f"error: {e.detalle}"[:300]
     elif cfg.glpi_configurado and u.get("glpi_user_id"):
         try:
             with glpi_mod.cliente(cfg) as g:
@@ -297,10 +331,10 @@ def activar(conn: sqlite3.Connection, cfg, actor: str, uid: int, activo: bool) -
             resultado["zbx"] = "ok"
         except AdapterError as e:
             resultado["zbx"] = f"error: {e.detalle}"[:300]
-    if cfg.mesh_enabled and not rbac.es_de_un_cliente(u["rol"]):
+    if cfg.mesh_enabled and _mesh_aplica(u["rol"]):
         try:
             with mesh_mod.cliente(cfg) as m:
-                m.bloquear_usuario(u["username"], not activo, u["rol"], cfg.mesh_support_group)
+                m.bloquear_usuario(u["username"], not activo, u["rol"], "" if rbac.es_de_un_cliente(u["rol"]) else cfg.mesh_support_group)
             resultado["mesh"] = "ok"
         except AdapterError as e:
             resultado["mesh"] = f"error: {e.detalle}"[:300]
@@ -331,7 +365,7 @@ def eliminar(conn: sqlite3.Connection, cfg, actor: str, actor_uid: int, uid: int
             resultado["zbx"] = "ok"
         except AdapterError as e:
             resultado["zbx"] = f"error: {e.detalle}"[:300]
-    if cfg.mesh_enabled and not rbac.es_de_un_cliente(u["rol"]):
+    if cfg.mesh_enabled and _mesh_aplica(u["rol"]):
         try:
             with mesh_mod.cliente(cfg) as m:
                 m.eliminar_usuario(u["username"])

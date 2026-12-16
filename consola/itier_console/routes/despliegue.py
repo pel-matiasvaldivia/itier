@@ -30,7 +30,7 @@ def _base_publica(request: Request) -> str:
 
 
 @router.get("/clientes/{slug}/despliegue", response_class=HTMLResponse)
-def formulario(request: Request, slug: str, user: dict = Depends(require_permiso("instaladores")),
+def formulario(request: Request, slug: str, user: dict = Depends(require_permiso("instaladores.cliente")),
                conn: sqlite3.Connection = Depends(get_db)):
     cli = onboarding.obtener_cliente_por_slug(conn, slug)
     if not cli:
@@ -42,7 +42,7 @@ def formulario(request: Request, slug: str, user: dict = Depends(require_permiso
 
 
 @router.get("/clientes/{slug}/despliegue/reinstalar-por-red.ps1")
-def script_reinstalar(request: Request, slug: str, user: dict = Depends(require_permiso("instaladores")),
+def script_reinstalar(request: Request, slug: str, user: dict = Depends(require_permiso("instaladores.cliente")),
                       conn: sqlite3.Connection = Depends(get_db)):
     """Script que deja un equipo en uso arrancando por la red (PXE) una sola vez, para reinstalarlo sin pendrive."""
     cli = onboarding.obtener_cliente_por_slug(conn, slug)
@@ -60,7 +60,7 @@ def generar(request: Request, slug: str, iso: str = Form(""), imagen: str = Form
             usuario: str = Form(""), clave: str = Form(""), prefijo: str = Form(""), clave_windows: str = Form(""),
             saltar_requisitos: str = Form(""), instalar_itiers: str = Form(""), confirma_borrado: str = Form(""),
             dias: int = Form(14), equipos: int = Form(100), modo: str = Form("usb"), csrf: str = Form(""),
-            user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+            user: dict = Depends(require_permiso("instaladores.cliente")), conn: sqlite3.Connection = Depends(get_db)):
     cli = onboarding.obtener_cliente_por_slug(conn, slug)
     if not cli:
         flash(request, "Cliente no encontrado.", "error")

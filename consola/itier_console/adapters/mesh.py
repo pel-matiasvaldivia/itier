@@ -164,7 +164,7 @@ class MeshClient:
     # rol de iTiers → derechos de sitio en Mesh. 64 = «no puede crear grupos de equipos»;
     # 32 = cuenta bloqueada. La cuenta de servicio necesita «Gestionar usuarios» (y ser administradora
     # completa para crear otros administradores).
-    DERECHOS_SITIO = {"admin": 0xFFFFFFFF, "pm": 64, "tecnico": 64}
+    DERECHOS_SITIO = {"admin": 0xFFFFFFFF, "pm": 64, "tecnico": 64, "tecnico_cliente": 64}
     BLOQUEADA = 32
 
     def _en_soporte(self, username: str, grupo: str, agregar: bool) -> None:
@@ -194,6 +194,30 @@ class MeshClient:
                 raise
             estado = "existente"
         self._en_soporte(username, grupo_soporte, True)
+        return estado
+
+    def asegurar_usuario_cliente(self, username: str, password: str, email: str, mesh_id: str,
+                                 reset_next_login: bool = True) -> str:
+        """Técnico de un cliente: cuenta SIN grupo de soporte y con acceso solo al grupo de equipos de SU cliente
+        (control remoto, terminal y archivos; no edita el grupo). → 'creado' | 'existente'."""
+        if self._cfg.demo:
+            return "creado"
+        try:
+            self._pedir({"action": "adduser", "username": username, "pass": password, "email": email,
+                         "emailVerified": True, "resetNextLogin": reset_next_login,
+                         "siteadmin": self.DERECHOS_SITIO["tecnico_cliente"]}, "adduser")
+            estado = "creado"
+        except AdapterError as e:
+            if "already exists" not in e.detalle:
+                raise
+            estado = "existente"
+        meshid = next((g["_id"] for g in self._grupos() if id_corto(g["_id"]) == mesh_id), None)
+        if not meshid:
+            raise AdapterError("mesh", f"no se encontró el grupo de equipos {mesh_id} del cliente")
+        dominio = meshid.split("/")[1] if meshid.count("/") >= 2 else ""
+        self._pedir({"action": "addmeshuser", "meshid": meshid, "userids": [f"user/{dominio}/{username.lower()}"],
+                     "meshadmin": DERECHOS_SOPORTE}, "addmeshuser",
+                    ok=lambda m: m.get("failed", 0) == 0 and m.get("success", 0) >= 1)
         return estado
 
     def cambiar_rol_usuario(self, username: str, rol: str) -> None:

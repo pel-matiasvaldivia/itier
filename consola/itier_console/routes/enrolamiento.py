@@ -103,7 +103,7 @@ def _cliente(request: Request, conn: sqlite3.Connection, slug: str) -> dict | No
 # ── Operador ─────────────────────────────────────────────────────────────────
 
 @router.get("/clientes/{slug}/instaladores", response_class=HTMLResponse)
-def pagina(request: Request, slug: str, user: dict = Depends(require_permiso("instaladores")),
+def pagina(request: Request, slug: str, user: dict = Depends(require_permiso("instaladores.cliente")),
            conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(request, conn, slug)
     if not cli:
@@ -149,7 +149,7 @@ def pagina(request: Request, slug: str, user: dict = Depends(require_permiso("in
 
 @router.post("/clientes/{slug}/instaladores/ayuda/rotar")
 def rotar_ayuda(request: Request, slug: str, csrf: str = Form(""),
-                user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+                user: dict = Depends(require_permiso("instaladores.cliente")), conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(request, conn, slug)
     if not cli:
         return RedirectResponse("/clientes", status_code=303)
@@ -163,7 +163,7 @@ def rotar_ayuda(request: Request, slug: str, csrf: str = Form(""),
 
 @router.post("/clientes/{slug}/instaladores/enlace-equipos")
 def enlace_equipos(request: Request, slug: str, email: str = Form(""), csrf: str = Form(""),
-                   user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+                   user: dict = Depends(require_permiso("instaladores.cliente")), conn: sqlite3.Connection = Depends(get_db)):
     """Genera el enlace de descarga del instalador de Windows y, si se indicó un
     correo y hay SMTP, se lo envía al cliente."""
     cli = _cliente(request, conn, slug)
@@ -198,7 +198,7 @@ def enlace_equipos(request: Request, slug: str, email: str = Form(""), csrf: str
 
 @router.post("/clientes/{slug}/instaladores/enlace")
 def crear_enlace(request: Request, slug: str, csrf: str = Form(""),
-                 user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+                 user: dict = Depends(require_permiso("instaladores.cliente")), conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(request, conn, slug)
     if not cli:
         return RedirectResponse("/clientes", status_code=303)
@@ -218,7 +218,7 @@ def crear_enlace(request: Request, slug: str, csrf: str = Form(""),
 
 @router.post("/clientes/{slug}/instaladores/enlace/{tid}/revocar")
 def revocar(request: Request, slug: str, tid: int, csrf: str = Form(""),
-            user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+            user: dict = Depends(require_permiso("instaladores.cliente")), conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(request, conn, slug)
     if not cli:
         return RedirectResponse("/clientes", status_code=303)
@@ -236,7 +236,7 @@ def _descarga(cuerpo: str, nombre: str) -> Response:
 
 
 @router.get("/clientes/{slug}/instaladores/appliance.sh")
-def bajar_appliance(request: Request, slug: str, user: dict = Depends(require_permiso("instaladores")),
+def bajar_appliance(request: Request, slug: str, user: dict = Depends(require_permiso("instaladores.cliente")),
                     conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(request, conn, slug)
     if not cli:
@@ -258,7 +258,7 @@ def bajar_appliance(request: Request, slug: str, user: dict = Depends(require_pe
 
 @router.get("/clientes/{slug}/instaladores/windows.{ext}")
 def bajar_windows(request: Request, slug: str, ext: str, rol: str = "equipo",
-                  user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+                  user: dict = Depends(require_permiso("instaladores.cliente")), conn: sqlite3.Connection = Depends(get_db)):
     cli = _cliente(request, conn, slug)
     if not cli:
         return RedirectResponse("/clientes", status_code=303)
