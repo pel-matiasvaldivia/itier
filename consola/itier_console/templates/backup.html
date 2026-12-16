@@ -16,10 +16,40 @@
     <p style="margin:.5rem 0 0"><code style="word-break:break-all;font-size:1.05rem">{{ clave }}</code></p>
   </div>
   {% endif %}
+  {% if clave_equipo %}
+  <div class="note note-bad" role="alert">
+    <strong>Clave del repositorio del equipo «{{ clave_de }}»</strong> — guardala en el gestor de claves de iTiers. Sin ella no se pueden abrir las copias de ese equipo si se pierde la consola. Esta vista quedó registrada en la auditoría.
+    <p style="margin:.5rem 0 0"><code style="word-break:break-all;font-size:1.05rem">{{ clave_equipo }}</code></p>
+  </div>
+  {% endif %}
   {% if error %}<div class="u-err">{{ error }}</div>{% endif %}
 
+  {% if bk_ok or modo == 's3' %}
+  <div class="card">
+    <h2>Almacenamiento</h2>
+    <p class="small">Modo actual: <strong>{{ 'Bucket S3 del cliente (cada equipo escribe directo)' if modo == 's3' else 'Servidor de backup de iTiers' }}</strong>.</p>
+    <details {{ 'open' if modo == 's3' or not activo }}>
+      <summary><strong>{{ 'Cambiar el bucket S3' if modo == 's3' else 'Usar un bucket S3 para este cliente' }}</strong></summary>
+      <p class="muted small">Cada equipo guarda sus copias en su propio repositorio cifrado (<code>{{ cli.slug }}/&lt;equipo&gt;/</code>) con <strong>su propia clave</strong>, que se genera sola y la consola guarda cifrada. Las copias no pasan por el servidor de iTiers.
+        Al guardar se prueba el bucket (listar, escribir, leer y borrar).</p>
+      <div class="note"><strong>Antes de usarlo en producción:</strong> con este proveedor las credenciales son <strong>las mismas para todos los equipos del cliente</strong>: un equipo comprometido podría borrar las copias de los demás. Activá en el bucket el <strong>versionado o el bloqueo de objetos</strong> y usá una credencial que solo acceda a este bucket. Las credenciales por equipo (R2, B2, AWS) todavía no están automatizadas.</div>
+      <form method="post" action="/clientes/{{ cli.slug }}/backup/s3" class="form" autocomplete="off">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="d-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+          <label>Endpoint <span class="muted small">(sin https://)</span><input type="text" name="endpoint" value="{{ s3.endpoint or '' }}" maxlength="260" placeholder="s3.us-west-002.backblazeb2.com" required></label>
+          <label>Bucket<input type="text" name="bucket" value="{{ s3.bucket or '' }}" maxlength="63" placeholder="itiers-backups" required></label>
+          <label>Región <span class="muted small">(opcional)</span><input type="text" name="region" value="{{ s3.region or '' }}" maxlength="30" placeholder="us-west-002"></label>
+          <label>Access key<input type="text" name="access_key" value="{{ s3.access_key or '' }}" maxlength="128" required></label>
+          <label>Secret key {% if s3.access_key %}<span class="muted small">(vacío = no cambia)</span>{% endif %}<input type="password" name="secret_key" maxlength="200" autocomplete="new-password" {{ '' if s3.access_key else 'required' }}></label>
+        </div>
+        <p><button class="u-b" type="submit">Probar y guardar</button></p>
+      </form>
+    </details>
+  </div>
+  {% endif %}
+
   {% if not activo %}
-  <div class="card"><p>El backup no está activo para este cliente. Activalo desde <a href="/clientes/{{ cli.slug }}/instaladores">Instaladores</a>.</p></div>
+  <div class="card"><p>El backup no está activo para este cliente. Configurá un bucket arriba, o activá el servidor de backup desde <a href="/clientes/{{ cli.slug }}/instaladores">Instaladores</a>.</p></div>
   {% else %}
   <div class="u-stats">
     <div class="u-stat"><b>{{ r.filas|length }}</b><span>Equipos con backup</span></div>
@@ -59,6 +89,9 @@
         <td style="white-space:normal"><form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/reinstalar" class="inline"
                   onsubmit="return confirm('Autorizar la reinstalación de {{ f.equipo }}: al correr el instalador recibe credenciales nuevas (las viejas dejan de servir). Vale 24 h. ¿Seguro?');">
             <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Reinstalar</button></form>
+          {% if modo == 's3' %}<form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/clave" class="inline"
+                  onsubmit="return confirm('Se va a mostrar la clave del repositorio de {{ f.equipo }} y queda en la auditoría. ¿Continuar?');">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Ver clave</button></form>{% endif %}
           <form method="post" action="/clientes/{{ cli.slug }}/backup/equipos/{{ f.equipo }}/revocar" class="inline"
                   onsubmit="return confirm('Revocar a {{ f.equipo }}: deja de poder copiar y leer. Sus copias quedan hasta que venzan. ¿Seguro?');">
             <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Revocar</button></form></td>
@@ -69,6 +102,7 @@
     {% else %}<p class="muted">Todavía no hay equipos con backup. Se dan de alta solos al correr el instalador de Windows.</p>{% endif %}
   </div>
 
+  {% if modo != 's3' %}
   <div class="card">
     <h2>Administración</h2>
     <p class="muted small">Último mantenimiento: {{ r.mantenimiento or 'todavía no corrió' }}. Corre solo cada noche; acá podés forzarlo.</p>
@@ -80,5 +114,6 @@
         <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Ver clave del repositorio</button></form>
     </div>
   </div>
+  {% endif %}
   {% endif %}
 {% endblock %}

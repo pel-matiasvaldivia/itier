@@ -289,9 +289,30 @@ function Instalar-Backup {
     # La clave viaja solo por variable de entorno del proceso (no por argumentos, que otros usuarios pueden ver).
     $env:KOPIA_PASSWORD = $r.clave
     try {
-      & $exe repository connect server --config-file $cfgRepo --url $r.url --server-cert-fingerprint $r.huella `
-        --override-username $r.usuario --override-hostname $r.host --no-use-keyring *>> $Log
-      if ($LASTEXITCODE -ne 0) { throw "kopia repository connect termino con codigo $LASTEXITCODE" }
+      if ($r.modo -eq "s3") {
+        # Modo S3: el equipo escribe directo en el bucket del cliente, en SU propio repositorio (prefijo y clave propios).
+        $args3 = @("--bucket", $r.bucket, "--prefix", $r.prefijo, "--endpoint", $r.endpoint, "--access-key", $r.access_key, "--secret-access-key", $r.secret_key)
+        if ($r.region) { $args3 += @("--region", $r.region) }
+        & $exe repository connect s3 --config-file $cfgRepo @args3 --no-use-keyring *>> $Log
+        if ($LASTEXITCODE -ne 0) {
+          Anotar "Backup: el repositorio de este equipo no existe todavia, se crea"
+          & $exe repository create s3 --config-file $cfgRepo @args3 --no-use-keyring *>> $Log
+          if ($LASTEXITCODE -ne 0) { throw "kopia repository create termino con codigo $LASTEXITCODE" }
+        }
+        # Politica local (en modo S3 el equipo es el dueno de su repositorio): retencion, compresion y exclusiones.
+        & $exe policy set --global --config-file $cfgRepo --keep-latest 10 --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --compression zstd `
+          --add-ignore "**/AppData/Local/Temp/" --add-ignore "**/AppData/Local/Microsoft/Windows/INetCache/" --add-ignore "**/AppData/Local/Packages/" `
+          --add-ignore "**/AppData/Local/Google/Chrome/User Data/*/Cache/" --add-ignore "**/AppData/Local/Microsoft/Edge/User Data/*/Cache/" `
+          --add-ignore "**/OneDrive*/" --add-ignore "**/NTUSER.DAT*" --add-ignore "**/Thumbs.db" --add-ignore "**/*.tmp" --add-ignore '**/$RECYCLE.BIN/' *>> $Log
+        # Token con el que este equipo informa a la consola el resultado de cada copia.
+        $r.token | Set-Content -Path (Join-Path $dirDatos "reporte.token") -Encoding ASCII
+        ($BackupUrl -replace "/enrolar$", "/reporte") | Set-Content -Path (Join-Path $dirDatos "reporte.url") -Encoding ASCII
+        $nombre | Set-Content -Path (Join-Path $dirDatos "equipo.txt") -Encoding ASCII
+      } else {
+        & $exe repository connect server --config-file $cfgRepo --url $r.url --server-cert-fingerprint $r.huella `
+          --override-username $r.usuario --override-hostname $r.host --no-use-keyring *>> $Log
+        if ($LASTEXITCODE -ne 0) { throw "kopia repository connect termino con codigo $LASTEXITCODE" }
+      }
     } finally { Remove-Item Env:\KOPIA_PASSWORD -ErrorAction SilentlyContinue }
   }
   # La configuracion guarda la clave: solo SYSTEM y Administradores.
@@ -319,9 +340,22 @@ try {
   }
   if ($origen -eq "C:\Users") { Anotar "VSS no disponible: copia directa de C:\Users (los archivos abiertos pueden saltearse)" }
   Anotar "Iniciando copia de $origen"
+  $inicio = (Get-Date).ToUniversalTime().ToString("s")
   & $exe snapshot create $origen --config-file $cfg *>> $log
   $codigo = $LASTEXITCODE
   Anotar "Fin de la copia (codigo $codigo)"
+  # Modo S3: se informa el resultado a la consola (la consola no abre el repositorio). Sin red o sin consola, no pasa nada.
+  $dirK = Join-Path $env:ProgramData "iTier\kopia"
+  if (Test-Path (Join-Path $dirK "reporte.token")) {
+    try {
+      $ultima = (& $exe snapshot list $origen --json --config-file $cfg | ConvertFrom-Json | Select-Object -Last 1)
+      $resumen = $ultima.rootEntry.summ
+      $cuerpo = @{ equipo = (Get-Content (Join-Path $dirK "equipo.txt") -Raw).Trim(); token = (Get-Content (Join-Path $dirK "reporte.token") -Raw).Trim();
+                   ok = ($codigo -eq 0); inicio = $(if ($ultima) { [DateTimeOffset]::Parse($ultima.startTime.ToString("o")).UtcDateTime.ToString("s") } else { $inicio });
+                   bytes = $(if ($resumen) { [int64]$resumen.size } else { 0 }); fallidos = $(if ($resumen) { [int]$resumen.numFailed } else { 0 }) } | ConvertTo-Json
+      Invoke-RestMethod -Method Post -Uri (Get-Content (Join-Path $dirK "reporte.url") -Raw).Trim() -ContentType "application/json" -Body $cuerpo -UseBasicParsing | Out-Null
+    } catch { Anotar ("No se pudo informar el resultado a la consola: " + $_.Exception.Message) }
+  }
   exit $codigo
 } finally {
   if (Test-Path $enlace) { cmd /c rmdir "$enlace" | Out-Null }

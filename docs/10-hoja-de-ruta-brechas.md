@@ -57,6 +57,7 @@ cuando haya laboratorio y datos reales.** Esfuerzo: **S** = días, **M** = 2 a 6
 | **B2 · Agente** (M) — *hecho, falta probar en Windows* | Módulo opcional del instalador de Windows: descarga verificada de Kopia, conexión al servidor, política por defecto (diaria, zstd, exclusiones, VSS), tarea programada | Un equipo nuevo queda respaldado sin tocarlo, tras instalar |
 | **B3 (hecho) · Consola** (M) | Pantalla «Backups» por cliente (último backup, tamaño, errores), alerta/ticket si pasa más de N horas sin respaldar, guía de restauración, reporte mensual | Un equipo que deja de respaldar genera un ticket solo |
 | **B4 · Reinstalar y restaurar** (S) · *hecho, falta cronometrarlo en Windows* | Procedimiento documentado: reinstalar por PXE y restaurar datos con Kopia | Equipo reinstalado con sus datos en una prueba cronometrada |
+| **B5 · Modo S3 por cliente** (M) · *hecho, falta bucket real y Windows* | Panel por cliente para un bucket S3, repositorio y clave por equipo, informe de estado desde el equipo | Equipo respaldado directo en el bucket sin pasar por el VPS ni el túnel |
 - **No cubre:** Microsoft 365/Google (H3-2), imagen completa de servidores (BCDR; evaluar reventa).
 - **Costo para el cliente:** servicio adicional con cargo [a definir: por equipo y/o por GB]; hay que sumar el costo del almacenamiento.
 

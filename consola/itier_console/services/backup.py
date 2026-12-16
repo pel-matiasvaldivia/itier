@@ -33,6 +33,10 @@ def limpiar_equipo(v: str | None) -> str:
     return re.sub(r"[^a-z0-9-]", "-", (v or "").strip().lower()).strip("-")[:63]
 
 
+def modo(cli: dict) -> str:
+    return cli.get("backup_modo") or "servidor"
+
+
 def activo(cli: dict) -> bool:
     return cli.get("backup_estado") == "activo" and bool(cli.get("backup_key"))
 
@@ -102,6 +106,17 @@ def enrolar_equipo(conn: sqlite3.Connection, cfg, clave: str, equipo: str, ip: s
     nombre = limpiar_equipo(equipo)
     if not _EQUIPO_RE.fullmatch(nombre):
         raise ServiceError("Nombre de equipo inválido.")
+    if modo(cli) == "s3":
+        from . import backup_s3
+        try:
+            r = backup_s3.enrolar(conn, cfg, cli, nombre, reinstalacion=_reinstalacion_vigente(conn, cli["id"], nombre))
+        except ServiceError as e:
+            raise
+        if _reinstalacion_vigente(conn, cli["id"], nombre):
+            conn.execute("DELETE FROM backup_reinstalar WHERE client_id=? AND equipo=?", (cli["id"], nombre))
+            conn.commit()
+        audit.registrar(conn, f"equipo:{nombre}", "backup.equipo.enrolado", {"cliente": cli["nombre"], "equipo": nombre, "ip": ip, "modo": "s3"})
+        return r
     try:
         with backup_adapter.cliente(cfg) as b:
             if b.cantidad_equipos(cli["slug"]) >= cfg.backup_max_equipos:
@@ -140,8 +155,15 @@ def _horas_desde(ts: str) -> float | None:
     return (datetime.now(timezone.utc) - d).total_seconds() / 3600
 
 
-def resumen(cfg, cli: dict) -> dict:
+def resumen(cfg, cli: dict, conn: sqlite3.Connection | None = None) -> dict:
     """Estado por equipo, listo para mostrar: ok / atrasado / fallos / sin_copias / nuevo. Ordenado con lo urgente primero."""
+    if modo(cli) == "s3":
+        from . import backup_s3
+        filas = backup_s3.filas(conn, cli, HORAS_ATRASO, HORAS_GRACIA_ALTA)
+        orden = {"sin_copias": 0, "atrasado": 1, "fallos": 2, "nuevo": 3, "ok": 4}
+        filas.sort(key=lambda f: (orden[f["estado"]], f["equipo"]))
+        return {"filas": filas, "mantenimiento": "cada equipo, con su propia copia", "total_bytes": sum(f["bytes"] for f in filas),
+                "problemas": sum(1 for f in filas if f["estado"] in ("sin_copias", "atrasado"))}
     with backup_adapter.cliente(cfg) as b:
         st = b.estado(cli["slug"])
     altas = st.get("altas") or {}
@@ -174,7 +196,7 @@ def sincronizar(conn: sqlite3.Connection, cfg) -> int:
     cambios = 0
     for cli in [dict(r) for r in conn.execute("SELECT * FROM clients WHERE estado='activo' AND backup_estado='activo'")]:
         try:
-            filas = resumen(cfg, cli)["filas"]
+            filas = resumen(cfg, cli, conn)["filas"]
         except (AdapterError, ServiceError) as e:
             log.info("Vigía de backup: no se pudo leer %s: %s", cli["slug"], e)
             continue
@@ -240,11 +262,15 @@ def revocar(conn: sqlite3.Connection, cfg, actor: str, cli: dict, equipo: str) -
     equipo = limpiar_equipo(equipo)
     if not _EQUIPO_RE.fullmatch(equipo):
         raise ServiceError("Nombre de equipo inválido.")
-    try:
-        with backup_adapter.cliente(cfg) as b:
-            b.quitar_equipo(cli["slug"], equipo)
-    except AdapterError as e:
-        raise ServiceError(f"No se pudo revocar: {e.detalle}") from e
+    if modo(cli) == "s3":
+        from . import backup_s3
+        backup_s3.quitar(conn, cli, equipo)     # deja de poder informar; con credencial compartida NO se le corta el acceso al bucket
+    else:
+        try:
+            with backup_adapter.cliente(cfg) as b:
+                b.quitar_equipo(cli["slug"], equipo)
+        except AdapterError as e:
+            raise ServiceError(f"No se pudo revocar: {e.detalle}") from e
     conn.execute("UPDATE backup_alertas SET fin=? WHERE client_id=? AND equipo=? AND fin IS NULL",
                  (datetime.now(timezone.utc).isoformat(timespec="seconds"), cli["id"], equipo))
     conn.commit()
@@ -252,6 +278,8 @@ def revocar(conn: sqlite3.Connection, cfg, actor: str, cli: dict, equipo: str) -
 
 
 def mantenimiento(conn: sqlite3.Connection, cfg, actor: str, cli: dict) -> None:
+    if modo(cli) == "s3":
+        raise ServiceError("En modo S3 cada equipo hace su propio mantenimiento: no hay nada que correr desde acá.")
     try:
         with backup_adapter.cliente(cfg) as b:
             b.mantenimiento(cli["slug"])

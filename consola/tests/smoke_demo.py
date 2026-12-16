@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 tmp = tempfile.mkdtemp()
 os.environ.update(
@@ -25,6 +26,7 @@ os.environ.update(
     ITIER_LOG_LEVEL="WARNING",
     ITIER_WA_HOOK_TOKEN="tok-wa-secreto-123",
     ITIER_SOPORTE_EMAIL="soporte@pymesenlinea.com.ar",
+    ITIER_BACKUP_S3_INSECURE="1",
     ITIER_KOPIA_WIN_URL="https://kopia.example/kopia-windows-x64.zip",
     ITIER_KOPIA_WIN_SHA256="ab" * 32,
 )
@@ -543,6 +545,79 @@ _r = c.post("/clientes/prueba-srl/backup/equipos/pc-deposito/revocar", data={"cs
 check("backup B3: revocar un equipo confirma", "revocado" in _r.text)
 _r = c.post("/clientes/prueba-srl/backup/mantenimiento", data={"csrf": csrf_de(_pb.text)})
 check("backup B3: el mantenimiento se puede forzar", "Mantenimiento ejecutado" in _r.text)
+
+# ── B5: backup en modo S3 (cada equipo directo al bucket, con su propia clave). Necesita un S3 de prueba: MOTO_SERVER=/ruta/moto_server ──
+if os.environ.get("MOTO_SERVER"):
+    import subprocess, time, urllib.request  # noqa: E401
+    _moto = subprocess.Popen([os.environ["MOTO_SERVER"], "-H", "127.0.0.1", "-p", "5056"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _i in range(30):
+            try:
+                urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:5056/bucket-s3", method="PUT")).read(); break
+            except Exception:  # noqa: BLE001
+                time.sleep(0.5)
+        _ay2.reiniciar_limites()
+        _pi = c.get(INST)
+        _f = {"endpoint": "127.0.0.1:5056", "bucket": "bucket-s3", "region": "us-east-1", "access_key": "AKTEST123", "secret_key": "SK-secreta-123", "csrf": csrf_de(_pi.text)}
+        _r = c.post("/clientes/prueba-srl/backup/s3", data={**_f, "bucket": "no-existe-123"})
+        check("backup S3: un bucket inexistente no se guarda", "no pasó la prueba" in _r.text and "<strong>Bucket S3 del cliente" not in _r.text, _r.text[-300:])
+        _r = c.post("/clientes/prueba-srl/backup/s3", data={**_f, "secret_key": "corta"})
+        check("backup S3: credenciales demasiado cortas se rechazan antes de conectar", "Credenciales" in _r.text)
+        _r = c.post("/clientes/prueba-srl/backup/s3", data={**_f, "csrf": "x"})
+        check("backup S3: sin CSRF no guarda", "Bucket guardado" not in _r.text)
+        _r = c.post("/clientes/prueba-srl/backup/s3", data=_f)
+        check("backup S3: el bucket pasa la prueba (listar, escribir, leer, borrar) y se activa", "Bucket guardado" in _r.text and "listar" in _r.text and "Bucket S3 del cliente" in _r.text, _r.text[-300:])
+        check("backup S3: la secret key no se muestra en la pantalla", "SK-secreta-123" not in c.get("/clientes/prueba-srl/backup").text)
+        _mb3 = re.search(r'\$BackupUrl  = "([^"]*)"', c.get("/clientes/prueba-srl/instaladores/windows.ps1").text)
+        check("backup S3: el instalador sigue llevando la URL de alta", bool(_mb3 and "/backup/" in _mb3.group(1)))
+        _ru3 = "/" + _mb3.group(1).split("://", 1)[1].split("/", 1)[1]
+        _pe3 = TestClient(app, follow_redirects=True)
+        _a = _pe3.post(_ru3, json={"equipo": "PC-Ventas-01"}); _b = _pe3.post(_ru3, json={"equipo": "pc-caja-02"})
+        _ja, _jb = _a.json(), _b.json()
+        check("backup S3: el equipo recibe bucket, prefijo propio, credenciales, clave y token", _a.status_code == 200 and _ja["modo"] == "s3" and _ja["prefijo"] == "prueba-srl/pc-ventas-01/"
+              and _ja["bucket"] == "bucket-s3" and _ja["clave"] and _ja["token"] and "no-store" in _a.headers.get("cache-control", ""), _a.text)
+        check("backup S3: cada equipo tiene SU clave de repositorio", _ja["clave"] != _jb["clave"] and _ja["token"] != _jb["token"])
+        check("backup S3: un equipo ya dado de alta no puede pedir de nuevo (409)", _pe3.post(_ru3, json={"equipo": "pc-ventas-01"}).status_code == 409)
+        # Kopia real contra el bucket: cada equipo abre SOLO su repositorio
+        _K = os.environ.get("KOPIA", "")
+        if _K:
+            _td = tempfile.mkdtemp(); _dat = os.path.join(_td, "d"); os.makedirs(_dat); open(os.path.join(_dat, "a.txt"), "w").write("hola")
+            def _kp(j, args, clave):
+                e = {**os.environ, "KOPIA_CHECK_FOR_UPDATES": "false", "KOPIA_CONFIG_PATH": os.path.join(_td, j["usuario"] + ".cfg"), "KOPIA_PASSWORD": clave,
+                     "KOPIA_CACHE_DIRECTORY": os.path.join(_td, "c" + j["usuario"]), "KOPIA_LOG_DIR": os.path.join(_td, "l" + j["usuario"])}
+                return subprocess.run([_K, *args], env=e, capture_output=True, text=True, timeout=120)
+            _s3a = lambda j: ["--bucket", j["bucket"], "--prefix", j["prefijo"], "--endpoint", "127.0.0.1:5056", "--disable-tls", "--access-key", j["access_key"],  # noqa: E731
+                              "--secret-access-key", j["secret_key"], "--region", j["region"], "--no-use-keyring"]
+            _c1 = _kp(_ja, ["repository", "create", "s3", *_s3a(_ja)], _ja["clave"]); _c2 = _kp(_jb, ["repository", "create", "s3", *_s3a(_jb)], _jb["clave"])
+            _sn = _kp(_ja, ["snapshot", "create", _dat], _ja["clave"])
+            check("backup S3 + Kopia real: cada equipo crea su repositorio y copia", _c1.returncode == 0 and _c2.returncode == 0 and _sn.returncode == 0, (_c1.stderr, _sn.stderr))
+            _x = _kp({**_ja, "usuario": "cruzado"}, ["repository", "connect", "s3", *_s3a(_ja)], _jb["clave"])
+            check("backup S3 + Kopia real: la clave de OTRO equipo no abre el repositorio", _x.returncode != 0)
+        # Estado informado por el equipo
+        check("backup S3: sin reporte el equipo figura nuevo", "Recién agregado" in c.get("/clientes/prueba-srl/backup").text)
+        _rep = {"equipo": "pc-ventas-01", "token": _ja["token"], "ok": True, "inicio": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()), "bytes": 3_000_000, "fallidos": 0}
+        _rr = _pe3.post(_ru3.replace("/enrolar", "/reporte"), json={**_rep, "token": "falso"})
+        check("backup S3: un reporte con token ajeno se rechaza", _rr.status_code == 404)
+        _rr = _pe3.post(_ru3.replace("/enrolar", "/reporte"), json={**_rep, "equipo": "pc-caja-02"})
+        check("backup S3: el token de un equipo no sirve para otro", _rr.status_code == 404)
+        _rr = _pe3.post(_ru3.replace("/enrolar", "/reporte"), json=_rep)
+        _pg = c.get("/clientes/prueba-srl/backup")
+        check("backup S3: el reporte pone al equipo «Al día»", _rr.status_code == 200 and "pc-ventas-01" in _pg.text and "Al día" in _pg.text, _rr.text)
+        _r = c.post("/clientes/prueba-srl/backup/equipos/pc-ventas-01/clave", data={"csrf": csrf_de(_pg.text)})
+        check("backup S3: el operador puede ver la clave del equipo (custodia) y coincide", _ja["clave"] in _r.text and "no-store" in _r.headers.get("cache-control", ""))
+        check("backup S3: ver la clave de un equipo queda auditado", "backup.clave_repositorio.vista" in c.get("/auditoria").text)
+        # reinstalación: misma clave de repositorio, token nuevo
+        c.post("/clientes/prueba-srl/backup/equipos/pc-ventas-01/reinstalar", data={"csrf": csrf_de(_pg.text)})
+        _re = _pe3.post(_ru3, json={"equipo": "pc-ventas-01"}).json()
+        check("backup S3: reinstalación autorizada devuelve la MISMA clave (es el mismo repositorio) y un token nuevo", _re["clave"] == _ja["clave"] and _re["token"] != _ja["token"])
+        check("backup S3: el token anterior deja de servir tras reinstalar", _pe3.post(_ru3.replace("/enrolar", "/reporte"), json=_rep).status_code == 404)
+        c.post("/clientes/prueba-srl/backup/equipos/pc-caja-02/revocar", data={"csrf": csrf_de(_pg.text)})
+        check("backup S3: un equipo revocado ya no puede informar", _pe3.post(_ru3.replace("/enrolar", "/reporte"), json={**_rep, "equipo": "pc-caja-02", "token": _jb["token"]}).status_code == 404)
+        check("backup S3: en modo S3 no hay mantenimiento desde la consola", "cada equipo hace su propio mantenimiento" in c.post("/clientes/prueba-srl/backup/mantenimiento", data={"csrf": csrf_de(_pg.text)}).text)
+    finally:
+        _moto.terminate()
+else:
+    print("  (omitido) backup S3: definí MOTO_SERVER=/ruta/moto_server para correr estas pruebas contra un S3 de prueba")
 
 # El instalador de Windows lleva el ícono de ayuda con la clave del cliente.
 _ps1 = c.get("/clientes/prueba-srl/instaladores/windows.ps1")

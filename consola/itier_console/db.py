@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS clients (
     backup_key      TEXT,
     backup_clave    TEXT,
     backup_puerto   TEXT,
+    backup_modo     TEXT,      -- 'servidor' (por defecto: los equipos hablan con backupd) o 's3' (cada equipo escribe directo en el bucket del cliente)
     mesh_id         TEXT      -- id corto del grupo de dispositivos del cliente en MeshCentral
 );
 
@@ -159,6 +160,31 @@ CREATE TABLE IF NOT EXISTS backup_reinstalar (
     equipo      TEXT    NOT NULL,
     vence       TEXT    NOT NULL,
     por         TEXT,
+    PRIMARY KEY (client_id, equipo)
+);
+
+-- Backup en modo S3: bucket del cliente (credenciales cifradas) y un repositorio Kopia por equipo, cada uno con SU clave de cifrado.
+CREATE TABLE IF NOT EXISTS backup_s3 (
+    client_id    INTEGER PRIMARY KEY,
+    proveedor    TEXT NOT NULL DEFAULT 'generico',
+    endpoint     TEXT NOT NULL,
+    bucket       TEXT NOT NULL,
+    region       TEXT,
+    access_key   TEXT NOT NULL,
+    secret_enc   TEXT NOT NULL,
+    actualizado  TEXT
+);
+CREATE TABLE IF NOT EXISTS backup_s3_equipos (
+    client_id        INTEGER NOT NULL,
+    equipo           TEXT    NOT NULL,
+    clave_enc        TEXT    NOT NULL,          -- clave del repositorio de ESTE equipo (custodia, cifrada)
+    token_reporte    TEXT    NOT NULL,          -- con esto el equipo informa el resultado de cada copia
+    creado           TEXT    NOT NULL,
+    ultimo_reporte   TEXT,
+    ultimo_inicio    TEXT,
+    ultimo_ok        INTEGER,
+    ultimo_bytes     INTEGER,
+    ultimo_fallos    INTEGER,
     PRIMARY KEY (client_id, equipo)
 );
 
@@ -358,7 +384,7 @@ def _migrar(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN client_id INTEGER")
     ccols = {r["name"] for r in conn.execute("PRAGMA table_info(clients)").fetchall()}
     for col in ("mesh_token", "enrolado_at", "enrolado_host", "enrolado_ip", "enrolado_estado",
-                "glpi_rule_id", "zbx_action_id", "autoasig_detalle", "report_key", "central_key", "mesh_id", "help_key", "backup_estado", "backup_key", "backup_clave", "backup_puerto"):
+                "glpi_rule_id", "zbx_action_id", "autoasig_detalle", "report_key", "central_key", "mesh_id", "help_key", "backup_estado", "backup_key", "backup_clave", "backup_puerto", "backup_modo"):
         if col not in ccols:
             conn.execute(f"ALTER TABLE clients ADD COLUMN {col} TEXT")
     for col in ("m365_tenant_id", "m365_estado", "m365_detalle", "m365_dominio", "m365_nombre", "m365_conectado_at", "m365_app_id", "m365_app_secret", "mesh_url", "mesh_user", "mesh_pass"):

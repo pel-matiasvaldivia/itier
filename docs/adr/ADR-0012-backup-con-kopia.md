@@ -136,3 +136,16 @@ La **guarda cifrada de la clave** del repositorio en la consola queda para B3 (h
 - **Reinstalación autorizada**: un equipo ya dado de alta no puede volver a pedir credenciales (409). El operador pulsa «Reinstalar» en la pantalla de backup: el equipo puede renovar **una vez durante 24 h** (tabla `backup_reinstalar`, auditado). Las credenciales viejas dejan de servir. Sigue sin haber renovación con solo la clave pública.
 - **Restauración**: el instalador deja `restaurar.ps1` junto a Kopia; trae la última copia (o un perfil) a `C:\Restauracion-iTier` sin pisar nada. El equipo puede leer sus propias copias (ACL `APPEND` incluye lectura).
 - Procedimiento completo y casos especiales (otro nombre, equipo robado, consola perdida): `docs/12-reinstalar-y-restaurar.md`.
+
+## B5 — Modo S3: cada equipo directo al bucket del cliente (implementado; probado contra un S3 de prueba, **no contra un proveedor real ni en Windows**)
+
+**Por qué:** probado en W3, el túnel de Cloudflare corta cualquier sesión de Kopia de más de ~115 s (`RST_STREAM INTERNAL_ERROR`), y además los datos pasan por el VPS. Con este modo los equipos escriben directo en el bucket.
+
+- **Por cliente se elige el modo**: «servidor» (backupd, el de siempre) o «S3». En la pantalla de backup de la consola se carga endpoint, bucket, región y credenciales; **se prueba** (listar, escribir, leer, borrar un objeto) y recién ahí se guarda (secreto cifrado). Cliente SigV4 propio (`adapters/s3.py`), verificado contra botocore.
+- **Un repositorio Kopia por equipo** (`<cliente>/<equipo>/`) con **su propia clave** (se genera al dar de alta, la consola la guarda cifrada: custodia, «Ver clave» por equipo, auditado). No se deduplica entre equipos. La clave de un equipo no abre el repositorio de otro (probado con Kopia real).
+- **Alta**: igual que antes (clave pública por cliente, solo crea equipos nuevos, 409 si existe). La **reinstalación autorizada devuelve la misma clave** (es el mismo repositorio) y un token de informe nuevo.
+- **Instalador**: `repository connect s3`, si no existe `create`; política de retención/compresión/exclusiones **local** (el equipo es dueño de su repositorio); `backup.ps1` informa el resultado a la consola (`POST /backup/{clave}/reporte`, con token propio por equipo). La consola no abre los repositorios.
+- **Alertas** (equipo atrasado o sin copias → ticket + push) funcionan igual, sobre lo que informan los equipos.
+- **Riesgo conocido**: con proveedor «genérico» las credenciales S3 son **las mismas para todo el cliente**; un equipo comprometido puede borrar las copias de los demás. Mitigar con versionado o bloqueo de objetos y una credencial acotada al bucket. **Pendiente**: credenciales por equipo limitadas a su prefijo (R2/B2/AWS por API; falta elegir proveedor) y revocación real de un equipo (hoy «Revocar» solo le quita el informe).
+- **Pendiente**: probar con un bucket real (permisos mínimos, bloqueo de objetos), el instalador en Windows, y que el equipo mantenga la retención sin que el servidor la fuerce.
+- Pruebas: `MOTO_SERVER=/ruta/moto_server KOPIA=/ruta/kopia python consola/tests/smoke_demo.py` (21 comprobaciones del modo S3, con Kopia real contra un S3 simulado).

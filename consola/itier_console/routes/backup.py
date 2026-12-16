@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import audit, security
 from ..deps import flash, get_db, render, require_permiso
-from ..services import ServiceError, backup as backup_svc
+from ..services import ServiceError, backup as backup_svc, backup_s3 as s3_svc
 
 router = APIRouter()
 _NO_CACHE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
@@ -34,10 +34,14 @@ def pantalla(request: Request, slug: str, user: dict = Depends(require_permiso("
     r, error = {"filas": [], "mantenimiento": "", "total_bytes": 0, "problemas": 0}, ""
     if backup_svc.activo(cli):
         try:
-            r = backup_svc.resumen(cfg, cli)
+            r = backup_svc.resumen(cfg, cli, conn)
         except Exception as e:  # noqa: BLE001  (el servidor de backup caído no tira la pantalla)
             error = getattr(e, "mensaje", None) or getattr(e, "detalle", None) or "No se pudo consultar el servidor de backup."
-    return render(request, "backup.html", cli=cli, activo=backup_svc.activo(cli), r=r, error=error,
+    conf = s3_svc.leer_config(conn, cfg, cli["id"])
+    if conf:
+        conf.pop("secret_key", None)
+    return render(request, "backup.html", cli=cli, activo=backup_svc.activo(cli), r=r, error=error, modo=backup_svc.modo(cli), s3=conf or {},
+                  bk_ok=cfg.backup_enabled, clave_equipo=None, clave_de=None,
                   alertas=backup_svc.alertas_abiertas(conn, cli["id"]), clave=None,
                   reinstalar=backup_svc.reinstalaciones_pendientes(conn, cli["id"]))
 
@@ -108,6 +112,9 @@ def ver_clave(request: Request, slug: str, csrf: str = Form(""),
     if not security.verificar_csrf(request.session, csrf):
         flash(request, "Sesión expirada, reintentá.", "error")
         return _volver(slug)
+    if backup_svc.modo(cli) == "s3":
+        flash(request, "En modo S3 cada equipo tiene su propia clave: usá «Ver clave» en la fila del equipo.", "info")
+        return _volver(slug)
     try:
         clave = backup_svc.clave_repositorio(request.app.state.cfg, cli)
     except Exception:  # noqa: BLE001
@@ -115,9 +122,76 @@ def ver_clave(request: Request, slug: str, csrf: str = Form(""),
         return _volver(slug)
     audit.registrar(conn, user["user"], "backup.clave_repositorio.vista", {"cliente": cli["nombre"]})
     r = render(request, "backup.html", cli=cli, activo=True, r={"filas": [], "mantenimiento": "", "total_bytes": 0, "problemas": 0},
-               error="", alertas=[], clave=clave, reinstalar=[])
+               error="", alertas=[], clave=clave, reinstalar=[], modo="servidor", s3={}, bk_ok=True, clave_equipo=None, clave_de=None)
     r.headers["Cache-Control"] = "no-store"
     return r
+
+
+@router.post("/clientes/{slug}/backup/s3")
+def guardar_s3(request: Request, slug: str, endpoint: str = Form(""), bucket: str = Form(""), region: str = Form(""),
+               access_key: str = Form(""), secret_key: str = Form(""), csrf: str = Form(""),
+               user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+    """Bucket S3 del cliente: se prueba (listar, escribir, leer, borrar) y recién entonces se guarda y se activa el modo S3."""
+    cli = _cliente(conn, slug)
+    if not cli:
+        return RedirectResponse("/clientes", status_code=303)
+    if not security.verificar_csrf(request.session, csrf):
+        flash(request, "Sesión expirada, reintentá.", "error")
+    else:
+        try:
+            pasos = s3_svc.guardar_config(conn, request.app.state.cfg, user["user"], cli,
+                                          {"endpoint": endpoint, "bucket": bucket, "region": region, "access_key": access_key, "secret_key": secret_key})
+            backup_svc.clave_inscripcion(conn, cli)
+            flash(request, "Bucket guardado. Prueba: " + ", ".join(pasos) + ". Descargá de nuevo el instalador de Windows para los equipos.", "ok")
+        except ServiceError as e:
+            flash(request, e.mensaje, "error")
+    return _volver(slug)
+
+
+@router.post("/clientes/{slug}/backup/equipos/{equipo}/clave", response_class=HTMLResponse)
+def ver_clave_equipo(request: Request, slug: str, equipo: str, csrf: str = Form(""),
+                     user: dict = Depends(require_permiso("instaladores")), conn: sqlite3.Connection = Depends(get_db)):
+    """Custodia (modo S3): clave del repositorio de UN equipo. Queda en la auditoría."""
+    cli = _cliente(conn, slug)
+    if not cli:
+        return RedirectResponse("/clientes", status_code=303)
+    if not security.verificar_csrf(request.session, csrf) or backup_svc.modo(cli) != "s3":
+        flash(request, "No se pudo mostrar la clave.", "error")
+        return _volver(slug)
+    nombre = backup_svc.limpiar_equipo(equipo)
+    try:
+        clave = s3_svc.clave_equipo(request.app.state.cfg, conn, cli, nombre)
+    except Exception:  # noqa: BLE001
+        flash(request, "No se pudo leer la clave de ese equipo.", "error")
+        return _volver(slug)
+    audit.registrar(conn, user["user"], "backup.clave_repositorio.vista", {"cliente": cli["nombre"], "equipo": nombre})
+    cfg = request.app.state.cfg
+    conf = s3_svc.leer_config(conn, cfg, cli["id"]) or {}
+    conf.pop("secret_key", None)
+    r = render(request, "backup.html", cli=cli, activo=True, r={"filas": [], "mantenimiento": "", "total_bytes": 0, "problemas": 0}, error="",
+               alertas=[], clave=None, reinstalar=[], modo="s3", s3=conf, bk_ok=True, clave_equipo=clave, clave_de=nombre)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@router.post("/backup/{clave}/reporte")
+async def reporte(request: Request, clave: str, conn: sqlite3.Connection = Depends(get_db)):
+    """El equipo (modo S3) informa el resultado de su última copia, con SU token."""
+    ip = request.client.host if request.client else "?"
+    from ..services import ayuda as ayuda_svc
+    if not ayuda_svc.permitir("bkr-ip:" + ip, 60, 600):
+        return JSONResponse({"error": "Demasiados pedidos."}, status_code=429, headers=_NO_CACHE)
+    cli = backup_svc.cliente_por_clave(conn, clave)
+    try:
+        cuerpo = await request.json()
+        if not cli or backup_svc.modo(cli) != "s3" or not isinstance(cuerpo, dict):
+            raise ServiceError("Clave de backup inválida.")
+        s3_svc.reportar(conn, cli, backup_svc.limpiar_equipo(str(cuerpo.get("equipo", ""))), str(cuerpo.get("token", "")), cuerpo)
+    except (ValueError, TypeError):
+        return JSONResponse({"error": "pedido inválido"}, status_code=400, headers=_NO_CACHE)
+    except ServiceError as e:
+        return JSONResponse({"error": e.mensaje}, status_code=404, headers=_NO_CACHE)
+    return JSONResponse({"ok": True}, headers=_NO_CACHE)
 
 
 @router.post("/clientes/{slug}/backup/activar")
@@ -164,4 +238,6 @@ async def enrolar(request: Request, clave: str, conn: sqlite3.Connection = Depen
     except ServiceError as e:
         codigo = 429 if "Demasiados" in e.mensaje else 409 if "ya tiene" in e.mensaje else 404 if "inválida" in e.mensaje else 400
         return JSONResponse({"error": e.mensaje}, status_code=codigo, headers=_NO_CACHE)
+    if r.get("modo") == "s3":
+        return JSONResponse(r, headers=_NO_CACHE)
     return JSONResponse({k: r[k] for k in ("url", "huella", "usuario", "host", "clave")}, headers=_NO_CACHE)
