@@ -193,32 +193,97 @@ $icono.Visible = $false; $icono.Dispose()
   Anotar "Icono Solicitar ayuda instalado"
 }
 
+
+# --- Revision previa de cada agente: instalar si falta, actualizar si esta viejo, saltear si esta al dia ----------
+# Evita pisar una instalacion que ya funciona (por ejemplo al volver a correr el instalador solo para sumar el backup).
+function Version-De([string]$Texto) {
+  $m = [regex]::Match([string]$Texto, '(\d+(?:\.\d+)+)')
+  if ($m.Success) {
+    # Se completa a 4 numeros: [version]"1.11" es MENOR que [version]"1.11.0" y no queremos reinstalar por eso.
+    $n = @($m.Groups[1].Value.Split(".") | ForEach-Object { [int]$_ })
+    while ($n.Count -lt 4) { $n += 0 }
+    try { return [version]($n[0..3] -join ".") } catch { }
+  }
+  return $null
+}
+
+function Version-Instalada([string]$PatronNombre) {
+  # Version del programa segun el registro de Windows (vistas de 64 y 32 bits). $null si no esta instalado.
+  $claves = @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*")
+  foreach ($c in $claves) {
+    $item = Get-ItemProperty -Path $c -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like $PatronNombre } | Select-Object -First 1
+    if ($item) { $v = Version-De $item.DisplayVersion; if ($v) { return $v } else { return [version]"0.0.0.0" } }
+  }
+  return $null
+}
+
+function Instalar-Msi-Si-Hace-Falta([string]$Nombre, [string]$Url, [string[]]$Propiedades, [string]$PatronNombre, [string]$Servicio) {
+  $actual = Version-Instalada $PatronNombre
+  $destino = Version-De ([IO.Path]::GetFileName(([Uri]$Url).AbsolutePath))
+  if (-not $actual) {
+    Anotar "$Nombre no esta instalado: se instala"
+    Instalar-Msi $Nombre $Url $Propiedades
+    return
+  }
+  if ($destino -and $actual -lt $destino) {
+    Anotar "$Nombre $actual es mas viejo que $destino: se actualiza"
+    Instalar-Msi $Nombre $Url $Propiedades
+    return
+  }
+  $v = "(version destino desconocida)"; if ($destino) { $v = "(ultima: $destino)" }
+  Anotar "$Nombre $actual ya esta instalado $v: se omite"
+  if ($Servicio) { [void](Estado-Servicio $Servicio) }   # si estaba detenido, lo arranca
+}
+
+function Servidor-De-Mesh() {
+  # Servidor al que apunta el agente de Mesh ya instalado (MeshServer=wss://host:443/agent.ashx en MeshAgent.msh). $null si no se puede leer.
+  foreach ($d in @((Join-Path $env:ProgramFiles "Mesh Agent"), (Join-Path ${env:ProgramFiles(x86)} "Mesh Agent"))) {
+    $msh = Join-Path $d "MeshAgent.msh"
+    if (Test-Path $msh) {
+      $l = Get-Content $msh -ErrorAction SilentlyContinue | Where-Object { $_ -match "^\s*MeshServer\s*=" } | Select-Object -First 1
+      if ($l) { try { return ([Uri](($l -split "=", 2)[1].Trim())).Host } catch { } }
+    }
+  }
+  return $null
+}
+
 $Detalle = ""
 $MeshFallo = ""
 try {
   Anotar "Inicio - cliente $Tenant - equipo $env:COMPUTERNAME"
 
   if (-not $SinGlpi) {
-    Instalar-Msi "glpi-agent" $GlpiMsi @(
+    Instalar-Msi-Si-Hace-Falta "glpi-agent" $GlpiMsi @(
       "SERVER=$GlpiServer",
       "TAG=itier-$Tenant",
       "EXECMODE=1",
       "RUNNOW=1",
       "ADD_FIREWALL_EXCEPTION=1"
-    )
+    ) "GLPI Agent*" "GLPI-Agent"
   }
 
   if (-not $SinMesh -and -not [string]::IsNullOrWhiteSpace($MeshUrl)) {
     # Un fallo de Mesh no corta el resto (Zabbix, icono de ayuda): se anota y se informa al final.
     try {
-      $meshExe = Join-Path $Tmp "meshagent.exe"
-      $sac = Estado-SAC
-      Anotar ("Smart App Control: " + $sac)
-      Anotar "Descargando Mesh Agent"
-      Invoke-WebRequest -Uri $MeshUrl -OutFile $meshExe -UseBasicParsing
-      Anotar "Instalando Mesh Agent"
-      $pm = Start-Process -FilePath $meshExe -ArgumentList "-fullinstall" -Wait -PassThru
-      if ($pm.ExitCode -ne 0) { throw "La instalacion de Mesh Agent fallo (codigo $($pm.ExitCode))." }
+      $meshSvcActual = Get-Service -Name "Mesh Agent" -ErrorAction SilentlyContinue
+      $servidorActual = $null
+      if ($meshSvcActual) { $servidorActual = Servidor-De-Mesh }
+      if ($meshSvcActual -and (-not $servidorActual -or $servidorActual -ieq $MeshHost)) {
+        # Ya esta instalado y apunta a nuestro servidor (o no se puede leer su configuracion: no se arriesga a pisarlo).
+        # El agente de Mesh se actualiza solo desde el servidor, asi que no se reinstala.
+        Anotar "Mesh Agent ya esta instalado (servidor: $servidorActual): se omite"
+        [void](Estado-Servicio "Mesh Agent")
+      } else {
+        if ($meshSvcActual) { Anotar "Mesh Agent apunta a otro servidor ($servidorActual): se reinstala contra $MeshHost" }
+        $meshExe = Join-Path $Tmp "meshagent.exe"
+        $sac = Estado-SAC
+        Anotar ("Smart App Control: " + $sac)
+        Anotar "Descargando Mesh Agent"
+        Invoke-WebRequest -Uri $MeshUrl -OutFile $meshExe -UseBasicParsing
+        Anotar "Instalando Mesh Agent"
+        $pm = Start-Process -FilePath $meshExe -ArgumentList "-fullinstall" -Wait -PassThru
+        if ($pm.ExitCode -ne 0) { throw "La instalacion de Mesh Agent fallo (codigo $($pm.ExitCode))." }
+      }
     } catch {
       $MeshFallo = $_.Exception.Message
       if ($MeshFallo -match "aplicaciones|Application Control|App Control|Smart App|AppLocker|Device Guard|bloque") {
@@ -229,13 +294,13 @@ try {
   }
 
   if (-not $SinZabbix -and -not [string]::IsNullOrWhiteSpace($ProxyHost)) {
-    Instalar-Msi "zabbix-agent2" $ZbxMsi @(
+    Instalar-Msi-Si-Hace-Falta "zabbix-agent2" $ZbxMsi @(
       "SERVER=$ProxyHost",
       "SERVERACTIVE=$ProxyHost",
       "HOSTNAME=$env:COMPUTERNAME",
       "HOSTMETADATA=itier-$Tenant",
       "ENABLEPATH=1"
-    )
+    ) "Zabbix Agent 2*" "Zabbix Agent 2"
   }
 } catch {
   $Detalle = $_.Exception.Message

@@ -262,6 +262,10 @@ check("windows: instala Mesh Agent desde el grupo del cliente (comillas simples 
       and re.search(r"\$MeshUrl    = 'https://itier-mesh\.demo\.example/meshagents\?id=4&meshid=[^']+&installflags=2'", r.text) is not None)
 check("windows: Mesh no usa Zabbix ni muestra «pendiente» sin equipo central",
       "pendiente (todavia no esta instalado el equipo central" not in r.text and 'Estado-Servicio "Mesh Agent"' in r.text)
+check("windows: revisa cada agente antes de instalar (falta → instala, viejo → actualiza, al día → omite)",
+      all(x in r.text for x in ('Instalar-Msi-Si-Hace-Falta "glpi-agent"', 'Instalar-Msi-Si-Hace-Falta "zabbix-agent2"', "Version-Instalada", "ya esta instalado", "Servidor-De-Mesh", "Mesh Agent ya esta instalado"))
+      and 'Instalar-Msi "glpi-agent"' not in r.text and 'Instalar-Msi "zabbix-agent2"' not in r.text)
+check("windows: Mesh no se reinstala si ya apunta a nuestro servidor (no pisa la sesión de Mesh)", "-ieq $MeshHost" in r.text)
 pub.post(ruta_rep, data={"host": "pc-ventas-01", "estado": "ok", "glpi_servicio": "activo", "glpi_conexion": "ok",
                          "mesh_servicio": "activo", "mesh_conexion": "ok", "zbx_servicio": "omitido", "zbx_conexion": "omitido"})
 pagM = c.get(INST).text
