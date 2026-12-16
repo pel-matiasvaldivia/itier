@@ -2,11 +2,19 @@
 {% block titulo %}Ticket #{{ t.id }} · Consola de iTiers{% endblock %}
 {% block contenido %}
 {% macro aviso(avisos, copiar) %}
-        {% if avisos %}<label class="small" style="display:flex;gap:.5rem;align-items:center"><input type="checkbox" name="enviar" value="1" checked>
+        {% if avisos %}<label class="chk small"><input type="checkbox" name="enviar" value="1" checked>
           <span>Avisar al solicitante: <strong>{{ avisos|map(attribute='etiqueta')|join(', ') }}</strong></span></label>
         {% else %}<p class="muted small" style="margin:.2rem 0">Este ticket no tiene solicitante con correo: no se avisa a nadie salvo que elijas a quién copiar.</p>{% endif %}
-        {% if copiar %}<details class="small" style="margin:.2rem 0"><summary>Copiar (CC) a otra persona del cliente <span class="muted">— por ejemplo, el jefe del sector</span></summary>
-          <div style="display:grid;gap:.25rem;margin-top:.4rem">{% for o in copiar %}<label style="display:flex;gap:.5rem;align-items:center;min-width:0"><input type="checkbox" name="cc" value="{{ o.destino }}"><span style="min-width:0;overflow-wrap:anywhere">{{ o.etiqueta }}</span></label>{% endfor %}</div></details>{% endif %}
+        {% if copiar %}<div class="cc">
+          <button type="button" class="u-b cc-btn">✉ Copiar (CC) a una persona del cliente<span class="cc-n"></span> ▾</button>
+          <div class="cc-panel" hidden>
+            <input type="search" class="cc-q" placeholder="Buscar por nombre o correo…" autocomplete="off" aria-label="Buscar persona">
+            <div class="cc-lista">{% for o in copiar %}<label class="chk cc-op"><input type="checkbox" name="cc" value="{{ o.destino }}" data-nombre="{{ o.etiqueta.split(' · ')[0] }}"><span>{{ o.etiqueta }}</span></label>{% endfor %}
+              <div class="cc-vacio" hidden>Nadie coincide con la búsqueda.</div></div>
+          </div>
+          <div class="cc-sel"></div>
+          <p class="muted small" style="margin:.2rem 0">Por defecto solo recibe el aviso el solicitante; sumá, por ejemplo, al jefe del sector.</p>
+        </div>{% endif %}
 {% endmacro %}
 
   {% set s = t.status|int %}{% set p = t.priority|int %}
@@ -45,7 +53,7 @@
       <form method="post" action="/tickets/{{ t.id }}/responder" class="form" style="margin-top:1rem" id="responder">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <label>Responder <textarea name="texto" rows="4" maxlength="5000" required placeholder="Escribí la respuesta o lo que hiciste…" style="width:100%"></textarea></label>
-        <label class="small" style="display:flex;gap:.5rem;align-items:center"><input type="checkbox" name="privado" value="1"> 🔒 Nota interna (el cliente no la ve ni se le envía)</label>
+        <label class="chk small"><input type="checkbox" name="privado" value="1"> 🔒 Nota interna (el cliente no la ve ni se le envía)</label>
         {{ aviso(avisos, copiar) }}
         <button class="u-btn" type="submit">Enviar respuesta</button>
       </form>

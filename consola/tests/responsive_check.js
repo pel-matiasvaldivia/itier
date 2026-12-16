@@ -35,9 +35,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const clave = await pg.evaluate(() => { const m = document.body.innerText.match(/\/ayuda\/([A-Za-z0-9_-]+)/); return m ? m[1] : ''; });
   const bk = await pg.$('button:has-text("Activar backup")'); if (bk) { await bk.click(); await pg.waitForLoadState('networkidle'); }
   pages.backup = '/clientes/diario-los-andes/backup'; pages.instaladores = '/clientes/diario-los-andes/instaladores'; pages.despliegue = '/clientes/diario-los-andes/despliegue'; pages.ayuda = '/ayuda/' + clave + '?equipo=PC-CECI&usuario=ceci';
+  // Contactos para que el selector de CC del ticket tenga una lista larga (peor caso de ancho y alto)
+  execFileSync('.venv/bin/python', ['-c', 'import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);cid=c.execute("select id from clients where slug=?",("diario-los-andes",)).fetchone()[0];[c.execute("insert into client_contactos(client_id,nombre,email,created_at,activo) values (?,?,?,?,1)",(cid,"Persona con un nombre bastante largo numero %d"%i,"persona.con.un.correo.muy.largo.%d@empresa-de-ejemplo.com.ar"%i,"2026-01-01")) for i in range(15)];c.commit()', path.join(tmp, 'c.sqlite3')]);
+  await pg.goto(base + '/tickets/nuevo'); await pg.waitForLoadState('networkidle');
+  const nuevoUrl = await pg.evaluate(async () => { const t = document.querySelector('input[name=csrf]').value;
+    const r = await fetch('/tickets/nuevo', { method: 'POST', body: new URLSearchParams({ cliente: 'diario-los-andes', titulo: 'Ticket con muchos contactos', contenido: 'x', prioridad: '3', csrf: t }) }); return new URL(r.url).pathname; });
+  if (/^\/tickets\/\d+$/.test(nuevoUrl)) pages.ticket = nuevoUrl;   // ticket de un cliente con contactos: muestra el selector de CC
   if (ONLY) { const k = ONLY.split(','); pages = Object.fromEntries(Object.entries(pages).filter(([n]) => k.includes(n))); }
   for (const [name, p] of Object.entries(pages)) {
     await pg.goto(base + p); await pg.waitForLoadState('networkidle');
+    if (name === 'ticket') { const b = await pg.$('.cc-btn'); if (b) { await b.click(); const cb = await pg.$('.cc-lista input'); if (cb) await cb.check(); } }
     const m = await pg.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth, document.documentElement.scrollHeight]);
     console.log(name.padEnd(12), 'scrollW', m[0], 'clientW', m[1], m[0] > m[1] + 1 ? 'OVERFLOW-X' : 'ok', 'alto', m[2]);
     if (m[0] > m[1] + 1) { const w = await pg.evaluate(() => { const cw = document.documentElement.clientWidth; return [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > cw + 1).slice(0, 8).map(e => e.tagName + '.' + (e.className && e.className.baseVal === undefined ? e.className : '') + ' ' + Math.round(e.getBoundingClientRect().right)); }); console.log('  anchos:', w.join(' | ')); }

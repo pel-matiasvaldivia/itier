@@ -47,3 +47,40 @@ document.addEventListener("click", function (ev) {
   document.addEventListener("submit", function (ev) { if (!ev.defaultPrevented) iniciar(); });
   window.addEventListener("pageshow", terminar);   // al volver con «atrás» no debe quedar colgada
 })();
+
+/* Selector de personas a copiar (CC): botón que despliega un panel con buscador y casillas; los elegidos se ven como etiquetas. */
+(function () {
+  function actualizar(cc) {
+    var sel = cc.querySelector(".cc-sel"), n = 0;
+    sel.textContent = "";
+    cc.querySelectorAll(".cc-lista input:checked").forEach(function (i) {
+      n++;
+      var chip = document.createElement("span"); chip.className = "cc-chip";
+      var t = document.createElement("span"); t.textContent = i.getAttribute("data-nombre") || i.value; t.title = i.value;
+      var x = document.createElement("button"); x.type = "button"; x.setAttribute("aria-label", "Quitar"); x.textContent = "×";
+      x.addEventListener("click", function () { i.checked = false; actualizar(cc); });
+      chip.appendChild(t); chip.appendChild(x); sel.appendChild(chip);
+    });
+    var c = cc.querySelector(".cc-n"); if (c) c.textContent = n ? " (" + n + ")" : "";
+  }
+  function filtrar(cc) {
+    var q = (cc.querySelector(".cc-q").value || "").toLowerCase().trim(), visibles = 0;
+    cc.querySelectorAll(".cc-op").forEach(function (l) {
+      var ok = !q || l.textContent.toLowerCase().indexOf(q) !== -1;
+      l.hidden = !ok; if (ok) visibles++;
+    });
+    var v = cc.querySelector(".cc-vacio"); if (v) v.hidden = visibles > 0;
+  }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest(".cc-btn");
+    if (b) {
+      var p = b.closest(".cc").querySelector(".cc-panel"); p.hidden = !p.hidden;
+      if (!p.hidden) { var q = p.querySelector(".cc-q"); if (q) q.focus(); }
+    }
+  });
+  document.addEventListener("input", function (ev) { var cc = ev.target.closest && ev.target.closest(".cc"); if (cc && ev.target.classList.contains("cc-q")) filtrar(cc); });
+  document.addEventListener("change", function (ev) { var cc = ev.target.closest && ev.target.closest(".cc"); if (cc && ev.target.name === "cc") actualizar(cc); });
+  document.addEventListener("keydown", function (ev) {   // Enter en el buscador no envía el formulario
+    if (ev.key === "Enter" && ev.target.classList && ev.target.classList.contains("cc-q")) ev.preventDefault();
+  });
+})();
