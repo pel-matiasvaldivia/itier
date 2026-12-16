@@ -1692,6 +1692,13 @@ _dbx = _db.connect(os.environ["ITIER_CONSOLE_DB"]); _dbx.execute("UPDATE users S
 check("asignar: el técnico del cliente aparece en SU ticket", 'value="9001"' in c.get(f"/tickets/{_t_propio}").text)
 check("asignar: y no en el ticket de otro cliente", 'value="9001"' not in c.get(f"/tickets/{_t_ajeno}").text)
 _dbx.execute("UPDATE users SET glpi_user_id=NULL WHERE username='tcli'"); _dbx.commit()
+_dbx = _db.connect(os.environ["ITIER_CONSOLE_DB"]); _dbx.execute("UPDATE users SET glpi_user_id=NULL WHERE username='tcli'"); _dbx.commit()
+_tid = _dbx.execute("SELECT id FROM users WHERE username='tcli'").fetchone()["id"]
+check("asignar: un técnico de cliente sin cuenta en GLPI igual aparece (se crea al asignar)", f'value="u:{_tid}"' in c.get(f"/tickets/{_t_propio}").text and f'value="u:{_tid}"' not in c.get(f"/tickets/{_t_ajeno}").text)
+_ra = c.post(f"/tickets/{_t_propio}/asignar", data={"users_id": f"u:{_tid}", "csrf": csrf_de(c.get(f"/tickets/{_t_propio}").text)}, follow_redirects=True)
+check("asignar: lo asigna y le crea la cuenta de GLPI", "asignado" in _ra.text and bool(_db.connect(os.environ["ITIER_CONSOLE_DB"]).execute("SELECT glpi_user_id g FROM users WHERE username='tcli'").fetchone()["g"]), _ra.text[:200])
+_ra2 = c.post(f"/tickets/{_t_ajeno}/asignar", data={"users_id": f"u:{_tid}", "csrf": csrf_de(c.get(f"/tickets/{_t_ajeno}").text)}, follow_redirects=True)
+check("asignar: no se puede asignar un técnico de cliente a un ticket de otro cliente", "no pertenece" in _ra2.text)
 check("alcance: no ve un ticket ajeno", tcl.get(f"/tickets/{_t_ajeno}").url.path != f"/tickets/{_t_ajeno}")
 check("alcance: no puede responder un ticket ajeno", tcl.post(f"/tickets/{_t_ajeno}/responder", data={"texto": "hola", "csrf": csrf_de(tcl.get("/tickets/nuevo").text)}).url.path != f"/tickets/{_t_ajeno}")
 _ne = tcl.post("/tickets/nuevo", data={"cliente": "otra-empresa-sa", "titulo": "Intento cruzado", "contenido": "x", "prioridad": "3", "csrf": csrf_de(tcl.get("/tickets/nuevo").text)})

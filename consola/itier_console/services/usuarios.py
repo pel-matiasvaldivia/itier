@@ -76,23 +76,28 @@ def _mesh_alta(conn, m, u: dict, clave: str, cfg, reset_next_login: bool = True)
     return m.asegurar_usuario(u["username"], clave, u.get("email") or "", u["rol"], cfg.mesh_support_group, reset_next_login)
 
 
+def _aprovisionar_tecnico_cliente_glpi(conn, cfg, u: dict, clave: str) -> str:
+    ent = conn.execute("SELECT glpi_entity_id FROM clients WHERE id=?", (u["scope_client_id"],)).fetchone()
+    if not ent or not ent["glpi_entity_id"]:
+        return "error: el cliente no tiene entidad en GLPI"
+    try:
+        with glpi_mod.cliente(cfg) as g:
+            gid, que = g.asegurar_usuario(u["username"], clave, u["email"], u.get("nombre") or u["username"],
+                                          "tecnico", entidad=str(ent["glpi_entity_id"]))
+        conn.execute("UPDATE users SET glpi_user_id=?, sync_glpi=? WHERE id=?",
+                     (gid, "ok (solo la entidad de su cliente)" if que == "creado" else "ok (ya existía: clave y perfil actualizados)", u["id"]))
+        conn.commit()
+        return "ok (solo la entidad de su cliente)" if que == "creado" else "ok (ya existía: clave y perfil actualizados)"
+    except (AdapterError, KeyError, TypeError) as e:
+        return f"error: {getattr(e, 'detalle', e)}"[:300]
+
+
 def _aprovisionar_tecnico_cliente(conn, cfg, u: dict, clave: str) -> dict[str, str]:
     """Técnico de Equipo Técnico: cuenta en GLPI (perfil Technician, solo la entidad de su cliente, para poder asignarle
     tickets) y en MeshCentral (solo el grupo de equipos de su cliente, para el control remoto). Sin Zabbix."""
     estados = {"glpi": "no configurado", "zbx": "no aplica", "mesh": "no configurado"}
     if cfg.glpi_configurado:
-        ent = conn.execute("SELECT glpi_entity_id FROM clients WHERE id=?", (u["scope_client_id"],)).fetchone()
-        if not ent or not ent["glpi_entity_id"]:
-            estados["glpi"] = "error: el cliente no tiene entidad en GLPI"
-        else:
-            try:
-                with glpi_mod.cliente(cfg) as g:
-                    gid, que = g.asegurar_usuario(u["username"], clave, u["email"], u.get("nombre") or u["username"],
-                                                  "tecnico", entidad=str(ent["glpi_entity_id"]))
-                conn.execute("UPDATE users SET glpi_user_id=? WHERE id=?", (gid, u["id"]))
-                estados["glpi"] = "ok (solo la entidad de su cliente)" if que == "creado" else "ok (ya existía: clave y perfil actualizados)"
-            except (AdapterError, KeyError, TypeError) as e:
-                estados["glpi"] = f"error: {getattr(e, 'detalle', e)}"[:300]
+        estados["glpi"] = _aprovisionar_tecnico_cliente_glpi(conn, cfg, u, clave)
     if cfg.mesh_enabled:
         try:
             with mesh_mod.cliente(cfg) as m:
@@ -186,6 +191,23 @@ def crear(conn: sqlite3.Connection, cfg, actor: str, username: str, email: str, 
     estados["correo"] = _correo(cfg, u, clave, "alta") if enviar else "no solicitado"
     audit.registrar(conn, actor, "usuario.creado", {"usuario": username, "rol": rol, "email": email, "sync": estados})
     return uid, clave, estados
+
+
+def asegurar_cuenta_glpi(conn, cfg, actor: str, uid: int) -> str:
+    """Crea (si falta) la cuenta de GLPI de un técnico de cliente, limitada a la entidad de su empresa. → su id en GLPI.
+    La clave de GLPI es aleatoria: a la consola entra con la suya y, al cambiarla, se sincroniza (propagar_clave)."""
+    u = _fila(conn, uid)
+    if u["rol"] != "tecnico_cliente" or not u.get("scope_client_id"):
+        raise ServiceError("Solo los técnicos de cliente tienen cuenta propia en GLPI.")
+    if u.get("glpi_user_id"):
+        return str(u["glpi_user_id"])
+    if not cfg.glpi_configurado:
+        raise ServiceError("GLPI no está configurado.")
+    est = _aprovisionar_tecnico_cliente_glpi(conn, cfg, u, generar_clave())
+    if not est.startswith("ok"):
+        raise ServiceError(est)
+    audit.registrar(conn, actor, "usuario.glpi_creado", {"usuario": u["username"], "estado": est})
+    return str(conn.execute("SELECT glpi_user_id FROM users WHERE id=?", (uid,)).fetchone()["glpi_user_id"])
 
 
 def reiniciar_clave(conn: sqlite3.Connection, cfg, actor: str, uid: int) -> tuple[str, dict]:

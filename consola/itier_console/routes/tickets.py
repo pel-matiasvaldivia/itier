@@ -110,6 +110,11 @@ def detalle(request: Request, ticket_id: int, user: dict = Depends(require_permi
         "SELECT username, nombre, glpi_user_id FROM users WHERE client_id IS NULL AND disabled = 0 "
         "AND glpi_user_id IS NOT NULL AND glpi_user_id != '' AND (scope_client_id IS NULL OR scope_client_id = ?) "
         "ORDER BY COALESCE(nombre, username)", (cliente["id"] if cliente else -1,))]
+    # Técnicos de Equipo Técnico de este cliente que todavía no tienen cuenta en GLPI: se crea al asignarles (value «u:<id>»).
+    if cliente:
+        tecnicos += [{"username": r["username"], "nombre": r["nombre"], "glpi_user_id": f"u:{r['id']}"} for r in conn.execute(
+            "SELECT id, username, nombre FROM users WHERE client_id IS NULL AND disabled = 0 AND rol = 'tecnico_cliente' "
+            "AND scope_client_id = ? AND (glpi_user_id IS NULL OR glpi_user_id = '') ORDER BY COALESCE(nombre, username)", (cliente["id"],))]
     mi = conn.execute("SELECT glpi_user_id FROM users WHERE id = ?", (user["uid"],)).fetchone()
     origen = conn.execute("SELECT canal, remitente FROM ticket_origen WHERE ticket_id = ?", (ticket_id,)).fetchone()
     from ..services import horas as horas_svc
@@ -133,7 +138,7 @@ def detalle(request: Request, ticket_id: int, user: dict = Depends(require_permi
 def asignar(
     request: Request,
     ticket_id: int,
-    users_id: int = Form(...),
+    users_id: str = Form(...),
     csrf: str = Form(""),
     user: dict = Depends(require_permiso("tickets")),
     conn: sqlite3.Connection = Depends(get_db),
@@ -143,9 +148,23 @@ def asignar(
         return RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
     cfg = request.app.state.cfg
     try:
+        if users_id.startswith("u:"):
+            # Técnico de cliente sin cuenta en GLPI todavía: se la crea ahora (solo la entidad de SU cliente) y se asigna.
+            from ..services import ServiceError, usuarios as usuarios_svc
+            t = svc.ver(cfg, ticket_id)
+            fila = conn.execute("SELECT u.id FROM users u JOIN clients c ON c.id = u.scope_client_id WHERE u.id = ? AND u.rol = 'tecnico_cliente' "
+                                "AND u.disabled = 0 AND c.glpi_entity_id = ?", (users_id[2:] if users_id[2:].isdigit() else -1, str(t.get("entities_id")))).fetchone()
+            if not fila:
+                flash(request, "Ese técnico no pertenece al cliente de este ticket.", "error")
+                return RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
+            try:
+                users_id = usuarios_svc.asegurar_cuenta_glpi(conn, cfg, user["user"], int(fila["id"]))
+            except ServiceError as e:
+                flash(request, f"No se pudo crear su cuenta en GLPI: {e}", "error")
+                return RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
         svc.asignar(cfg, ticket_id, int(users_id), reemplazar=True)
-    except AdapterError as e:
-        flash(request, f"No se pudo asignar: {e.detalle}", "error")
+    except (AdapterError, ValueError) as e:
+        flash(request, f"No se pudo asignar: {getattr(e, 'detalle', e)}", "error")
         return RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
     audit.registrar(conn, user["user"], "ticket.asignado", {"ticket_id": ticket_id, "users_id": users_id})
     flash(request, f"Ticket #{ticket_id} asignado (usuario {users_id}).", "ok")
