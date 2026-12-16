@@ -1299,7 +1299,7 @@ from itier_console.services import tickets as _ts  # noqa: E402
 check("tickets: texto plano desde HTML de GLPI", _ts.texto_plano("&lt;p&gt;Hola &amp;amp; chau&lt;/p&gt;&lt;p&gt;linea 2&lt;/p&gt;") == "Hola & chau\nlinea 2")
 _tp = c.get(f"/tickets/{t1}")
 check("tickets: el detalle tiene conversación, responder y estado del caso", all(x in _tp.text for x in ("💬 Conversación", "Enviar respuesta", "🚦 Estado del caso", "Marcar como resuelto")))
-check("tickets: ofrece enviar por WhatsApp al solicitante (vino por ahí)", "Avisar al cliente: WhatsApp +5491155551234" in _tp.text)
+check("tickets: ofrece enviar por WhatsApp al solicitante (vino por ahí)", "Avisar al solicitante: <strong>WhatsApp +5491155551234" in _tp.text)
 r = c.post(f"/tickets/{t1}/responder", data={"texto": "Ya revisamos la impresora, pasá por recepción.", "enviar": "1", "csrf": csrf_de(_tp.text)})
 check("tickets: responder agrega el mensaje y lo envía por WhatsApp", "Respuesta agregada y se avisó a WhatsApp +5491155551234" in r.text and "Ya revisamos la impresora" in r.text, r.text[:400])
 r = c.post(f"/tickets/{t1}/responder", data={"texto": "Revisar el cable antes de ir", "privado": "1", "csrf": csrf_de(r.text)})
@@ -1348,7 +1348,7 @@ _tp_ = int(re.search(r"/portal/tickets/(\d+)", _r.url.path).group(1))
 check("portal: el ticket abierto desde el portal queda con su origen", _conn.execute("SELECT canal, remitente FROM ticket_origen WHERE ticket_id=?", (_tp_,)).fetchone()["canal"] == "portal")
 check("portal: el cliente ve la conversación vacía y puede escribir", "Todavía no hay respuestas" in _r.text and "Enviar" in _r.text)
 _pp = c.get(f"/tickets/{_tp_}")
-check("tickets: ofrece avisar al correo del usuario que abrió el ticket", "Avisar al cliente: ronan@canalsa.com.ar" in _pp.text)
+check("tickets: ofrece avisar al correo del usuario que abrió el ticket", "Avisar al solicitante: <strong>ronan@canalsa.com.ar" in _pp.text)
 _enviados.clear()
 r = c.post(f"/tickets/{_tp_}/responder", data={"texto": "Reiniciamos el servicio de impresión, probá ahora.", "enviar": "1", "csrf": csrf_de(_pp.text)})
 check("tickets: responder le manda un correo al cliente con el enlace al portal", "se avisó a ronan@canalsa.com.ar" in r.text and len(_enviados) == 1
@@ -1376,7 +1376,17 @@ check("portal: respuesta vacía rechazada", "Escribí tu mensaje" in pcs.post(f"
 # ticket abierto desde la consola (sin origen): se avisa a los usuarios del portal con correo
 _rn = c.post("/tickets/nuevo", data={"cliente": "canal-sa", "titulo": "Ticket de consola", "contenido": "x", "prioridad": "3", "csrf": csrf_de(c.get("/tickets/nuevo").text)})
 _tc = int(re.search(r"/tickets/(\d+)", _rn.url.path).group(1))
-check("tickets: sin origen, avisa a los usuarios del portal que tienen correo", "Avisar al cliente: ronan@canalsa.com.ar" in c.get(f"/tickets/{_tc}").text)
+_ptc = c.get(f"/tickets/{_tc}").text
+check("tickets: sin solicitante NO se avisa a todos por defecto; el correo del cliente queda para copiar (CC) sin tildar", "Avisar al solicitante" not in _ptc and 'name="enviar"' not in _ptc and 'name="cc" value="ronan@canalsa.com.ar"' in _ptc)
+from itier_console.services import notificaciones as _nt
+_cnx = _db.connect(os.environ["ITIER_CONSOLE_DB"]); _cid = _cnx.execute("SELECT id FROM clients WHERE slug='canal-sa'").fetchone()["id"]
+class _CfgSinSmtp:
+    console_public_url = ""
+_rr = _nt.notificar(_CfgSinSmtp(), _cnx, 999999, _cid, "t", "x", cc=["ronan@canalsa.com.ar", "intruso@otro.com"], solicitante=True)
+_et = " ".join(_rr["errores"] + _rr["enviados"])
+check("notificar: copia al correo elegido del cliente y descarta uno ajeno", "ronan@canalsa.com.ar" in _et and "intruso@otro.com" not in _et, _et)
+check("notificar: sin solicitante ni CC no avisa a nadie", _nt.notificar(_CfgSinSmtp(), _cnx, 999999, _cid, "t", "x", cc=[], solicitante=True)["sin_destino"])
+check("tickets: solo se puede copiar a correos del cliente del ticket", all(not re.search(r'name="cc" value="[^"]+@(?!canalsa)', _ptc) for _ in [0]))
 check("avisos: sin destinatarios devuelve lista vacía", _nt.destinatarios(_conn, 999999, None) == [])
 check("avisos: se reconocen los mensajes del cliente por su marca", _nt.es_del_cliente("Cliente · Ana:\nhola") and _nt.es_del_cliente("texto\n\n— Recibido por WhatsApp de X") and not _nt.es_del_cliente("Ya lo vimos"))
 _co.configurado, _co.enviar = _co_orig

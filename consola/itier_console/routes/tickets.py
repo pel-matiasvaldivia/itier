@@ -129,7 +129,8 @@ def detalle(request: Request, ticket_id: int, user: dict = Depends(require_permi
     t["content"] = svc.texto_plano(t.get("content", ""))
     from ..services import notificaciones
     avisos = notificaciones.destinatarios(conn, ticket_id, cliente["id"] if cliente else None)
-    return render(request, "tickets_detalle.html", t=t, cliente=cliente, avisos=avisos, tecnicos=tecnicos, tiempos=tiempos, conversacion=conversacion,
+    copiar = notificaciones.opciones(conn, cliente["id"] if cliente else None, avisos)
+    return render(request, "tickets_detalle.html", t=t, cliente=cliente, avisos=avisos, copiar=copiar, tecnicos=tecnicos, tiempos=tiempos, conversacion=conversacion,
                   total_min=sum(x["minutos"] for x in tiempos),
                   puedo_tomar=bool(mi and mi["glpi_user_id"]), origen=dict(origen) if origen else None)
 
@@ -216,7 +217,7 @@ def registrar_tiempo(request: Request, ticket_id: int, minutos: int = Form(...),
 
 
 @router.post("/tickets/{ticket_id}/responder")
-def responder(request: Request, ticket_id: int, texto: str = Form(""), privado: str = Form(""), enviar: str = Form(""),
+def responder(request: Request, ticket_id: int, texto: str = Form(""), privado: str = Form(""), enviar: str = Form(""), cc: list[str] = Form([]),
               csrf: str = Form(""), user: dict = Depends(require_permiso("tickets")), conn: sqlite3.Connection = Depends(get_db)):
     """Agrega una respuesta (o nota interna) al ticket y, si vino por WhatsApp/correo, se la manda al solicitante."""
     from ..services import ajustes
@@ -241,8 +242,8 @@ def responder(request: Request, ticket_id: int, texto: str = Form(""), privado: 
         return volver
     audit.registrar(conn, user["user"], "ticket.nota" if es_privado else "ticket.respuesta", {"ticket_id": ticket_id})
     extra = ""
-    if enviar and not es_privado:
-        extra, error = _avisar(cfg, conn, ticket_id, texto, user["user"])
+    if (enviar or cc) and not es_privado:
+        extra, error = _avisar(cfg, conn, ticket_id, texto, user["user"], cc, bool(enviar))
         if error:
             flash(request, f"La respuesta quedó en el ticket, pero {error}", "error")
             return volver
@@ -252,7 +253,7 @@ def responder(request: Request, ticket_id: int, texto: str = Form(""), privado: 
 
 @router.post("/tickets/{ticket_id}/estado")
 def cambiar_estado(request: Request, ticket_id: int, accion: str = Form(""), solucion: str = Form(""), csrf: str = Form(""),
-                   enviar: str = Form(""), user: dict = Depends(require_permiso("tickets")), conn: sqlite3.Connection = Depends(get_db)):
+                   enviar: str = Form(""), cc: list[str] = Form([]), user: dict = Depends(require_permiso("tickets")), conn: sqlite3.Connection = Depends(get_db)):
     """Cambia el estado del ticket: en curso, en espera, resolver (con solución), cerrar o reabrir."""
     from ..services import ajustes
     volver = RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
@@ -276,8 +277,8 @@ def cambiar_estado(request: Request, ticket_id: int, accion: str = Form(""), sol
         return volver
     audit.registrar(conn, user["user"], f"ticket.{accion}", {"ticket_id": ticket_id})
     msg = mensajes[accion].rstrip(".")
-    if accion == "resolver" and enviar:
-        ex, error = _avisar(cfg, conn, ticket_id, f"Resolvimos tu consulta #{ticket_id}: {solucion}\n\nSi todavía hay algo pendiente, respondé por acá.", user["user"])
+    if accion == "resolver" and (enviar or cc):
+        ex, error = _avisar(cfg, conn, ticket_id, f"Resolvimos tu consulta #{ticket_id}: {solucion}\n\nSi todavía hay algo pendiente, respondé por acá.", user["user"], cc, bool(enviar))
         msg += ex
         if error:
             msg += f" (no se pudo avisar al cliente: {error})"
@@ -285,7 +286,7 @@ def cambiar_estado(request: Request, ticket_id: int, accion: str = Form(""), sol
     return volver
 
 
-def _avisar(cfg, conn, ticket_id: int, texto: str, actor: str) -> tuple[str, str]:
+def _avisar(cfg, conn, ticket_id: int, texto: str, actor: str, cc: list[str] | None = None, solicitante: bool = True) -> tuple[str, str]:
     """Avisa al cliente (por el canal que corresponda). → («y se avisó a …», «mensaje de error o vacío»)."""
     from ..services import notificaciones
     try:
@@ -293,9 +294,9 @@ def _avisar(cfg, conn, ticket_id: int, texto: str, actor: str) -> tuple[str, str
     except AdapterError as e:
         return "", f"no se pudo leer el ticket para avisar: {e.detalle}"
     cli = next((c for c in onboarding.listar_clientes(conn) if str(c.get("glpi_entity_id")) == str(t.get("entities_id"))), None)
-    r = notificaciones.notificar(cfg, conn, ticket_id, cli["id"] if cli else None, t.get("name", ""), texto)
+    r = notificaciones.notificar(cfg, conn, ticket_id, cli["id"] if cli else None, t.get("name", ""), texto, cc, solicitante)
     if r["sin_destino"]:
-        return "", ("no hay a quién avisar: cargá el correo de los usuarios del portal o de los contactos del cliente (ficha del cliente).")
+        return "", ("no hay a quién avisar: el ticket no tiene solicitante con correo; elegí a quién copiar o cargá los contactos del cliente (ficha del cliente).")
     if r["errores"] and not r["enviados"]:
         return "", "no se pudo avisar al cliente: " + "; ".join(r["errores"])
     audit.registrar(conn, actor, "ticket.cliente_avisado", {"ticket_id": ticket_id, "a": r["enviados"]})

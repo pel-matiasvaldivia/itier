@@ -1,8 +1,9 @@
 """Avisos al cliente cuando soporte responde o resuelve su ticket.
 
-A quién se avisa, en este orden: 1) quien pidió el soporte, por el canal por el que lo hizo (WhatsApp, correo o el
-portal → el correo de ese usuario); 2) si no hay a quién (ticket abierto desde la consola, sin correo cargado),
-los usuarios del portal del cliente y sus contactos que tengan correo. El mensaje lleva el enlace al ticket en el portal.
+Por defecto se avisa SOLO a quien pidió el soporte (el solicitante), por el canal por el que lo hizo (WhatsApp, correo
+o el portal → el correo de ese usuario). Quien atiende puede además copiar (CC) a personas del cliente que elija
+(usuarios del portal o contactos con correo; p. ej. el jefe del sector): nunca se avisa a todos por defecto, y solo se
+acepta copiar a correos que figuren entre los del cliente del ticket. El mensaje lleva el enlace al ticket en el portal.
 """
 
 from __future__ import annotations
@@ -38,15 +39,24 @@ def destinatarios(conn: sqlite3.Connection, ticket_id: int, client_id: int | Non
             mail = _correo_valido(u["email"]) if u else None
             if mail:
                 res.append({"canal": "correo", "destino": mail, "etiqueta": mail})
-    if not res and client_id:
-        vistos: set[str] = set()
-        filas = [r["email"] for r in conn.execute("SELECT email FROM users WHERE client_id = ? AND disabled = 0 AND email IS NOT NULL", (client_id,))]
-        filas += [r["email"] for r in conn.execute("SELECT email FROM client_contactos WHERE client_id = ? AND email IS NOT NULL", (client_id,))]
-        for e in filas:
-            mail = _correo_valido(e)
-            if mail and mail.lower() not in vistos and len(res) < MAX_DESTINATARIOS:
-                vistos.add(mail.lower())
-                res.append({"canal": "correo", "destino": mail, "etiqueta": mail})
+    return res
+
+
+def opciones(conn: sqlite3.Connection, client_id: int | None, excluir: list[dict] | None = None) -> list[dict]:
+    """Personas del cliente a las que se puede copiar: [{canal: correo, destino, etiqueta}] (sin el solicitante)."""
+    if not client_id:
+        return []
+    vistos = {d["destino"].lower() for d in (excluir or []) if d["canal"] == "correo"}
+    res: list[dict] = []
+    filas = [(r["nombre"], r["email"]) for r in conn.execute(
+        "SELECT nombre, email FROM users WHERE client_id = ? AND disabled = 0 AND email IS NOT NULL ORDER BY COALESCE(nombre, email)", (client_id,))]
+    filas += [(r["nombre"], r["email"]) for r in conn.execute(
+        "SELECT nombre, email FROM client_contactos WHERE client_id = ? AND email IS NOT NULL ORDER BY COALESCE(nombre, email)", (client_id,))]
+    for nombre, e in filas:
+        mail = _correo_valido(e)
+        if mail and mail.lower() not in vistos:
+            vistos.add(mail.lower())
+            res.append({"canal": "correo", "destino": mail, "etiqueta": f"{nombre} · {mail}" if nombre else mail})
     return res
 
 
@@ -54,9 +64,17 @@ def _enlace(cfg, ticket_id: int) -> str:
     return f"{cfg.console_public_url}/portal/tickets/{ticket_id}" if cfg.console_public_url else ""
 
 
-def notificar(cfg, conn: sqlite3.Connection, ticket_id: int, client_id: int | None, titulo: str, texto: str) -> dict:
-    """Manda `texto` a quien corresponda. Devuelve {enviados: [etiquetas], errores: [mensajes], sin_destino: bool}."""
-    dest = destinatarios(conn, ticket_id, client_id)
+def notificar(cfg, conn: sqlite3.Connection, ticket_id: int, client_id: int | None, titulo: str, texto: str,
+              cc: list[str] | None = None, solicitante: bool = True) -> dict:
+    """Manda `texto` al solicitante (si `solicitante`) y a los correos de `cc` que sean del cliente.
+    Devuelve {enviados: [etiquetas], errores: [mensajes], sin_destino: bool}."""
+    base_dest = destinatarios(conn, ticket_id, client_id)
+    dest = list(base_dest) if solicitante else []
+    permitidos = {d["destino"].lower(): d for d in opciones(conn, client_id, base_dest)}
+    for e in cc or []:
+        d = permitidos.pop((e or "").strip().lower(), None)      # solo correos del cliente del ticket; sin repetir
+        if d:
+            dest.append(d)
     out = {"enviados": [], "errores": [], "sin_destino": not dest}
     enlace = _enlace(cfg, ticket_id)
     base = canales._RE_HILO.sub("", canales._RE_PREFIJO.sub("", titulo or "")).strip() or "Tu consulta de soporte"
