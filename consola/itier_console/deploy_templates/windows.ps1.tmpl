@@ -250,7 +250,7 @@ function Servidor-De-Mesh() {
 $Detalle = ""
 $MeshFallo = ""
 try {
-  Anotar "Inicio - cliente $Tenant - equipo $env:COMPUTERNAME"
+  Anotar "Inicio - cliente $Tenant - equipo $env:COMPUTERNAME - instalador rev 2026-12-16-d"
 
   if (-not $SinGlpi) {
     Instalar-Msi-Si-Hace-Falta "glpi-agent" $GlpiMsi @(

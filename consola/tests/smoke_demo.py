@@ -270,6 +270,7 @@ check("windows: ninguna cadena tiene «$variable:» (PowerShell lo toma como uni
 check("windows: no usa --no-use-keyring (Kopia para Windows no lo conoce)", "--no-use-keyring" not in r.text)
 check("windows: el backup no corre con ErrorActionPreference=Stop (PowerShell 5.1 cortaria ante el stderr de Kopia antes de crear el repositorio)",
       r.text.count('$ErrorActionPreference = "Continue"') >= 2 and "Windows PowerShell 5.1: con" in r.text)
+check("windows: el instalador muestra su revision (para distinguir un .cmd viejo descargado antes)", "instalador rev " in r.text)
 check("windows: Mesh no se reinstala si ya apunta a nuestro servidor (no pisa la sesión de Mesh)", "-ieq $MeshHost" in r.text)
 pub.post(ruta_rep, data={"host": "pc-ventas-01", "estado": "ok", "glpi_servicio": "activo", "glpi_conexion": "ok",
                          "mesh_servicio": "activo", "mesh_conexion": "ok", "zbx_servicio": "omitido", "zbx_conexion": "omitido"})
