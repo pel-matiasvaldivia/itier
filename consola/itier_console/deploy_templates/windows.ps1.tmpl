@@ -200,19 +200,40 @@ function Version-De([string]$Texto) {
   $m = [regex]::Match([string]$Texto, '(\d+(?:\.\d+)+)')
   if ($m.Success) {
     # Se completa a 4 numeros: [version]"1.11" es MENOR que [version]"1.11.0" y no queremos reinstalar por eso.
-    $n = @($m.Groups[1].Value.Split(".") | ForEach-Object { [int]$_ })
-    while ($n.Count -lt 4) { $n += 0 }
-    try { return [version]($n[0..3] -join ".") } catch { }
+    try {
+      $n = @($m.Groups[1].Value.Split(".") | ForEach-Object { [int][Math]::Min([int64]$_, 65534) })
+      while ($n.Count -lt 4) { $n += 0 }
+      return [version](($n[0..3]) -join ".")
+    } catch { }
   }
   return $null
 }
 
 function Version-Instalada([string]$PatronNombre) {
   # Version del programa segun el registro de Windows (vistas de 64 y 32 bits). $null si no esta instalado.
-  $claves = @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*")
-  foreach ($c in $claves) {
-    $item = Get-ItemProperty -Path $c -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like $PatronNombre } | Select-Object -First 1
-    if ($item) { $v = Version-De $item.DisplayVersion; if ($v) { return $v } else { return [version]"0.0.0.0" } }
+  # Se lee con .NET (no con Get-ItemProperty, que falla con "La conversion especificada no es valida" si alguna clave del
+  # equipo tiene un valor raro) y cada clave se protege por separado: una clave danada no frena la instalacion.
+  foreach ($vista in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)) {
+    $base = $null; $raiz = $null
+    try {
+      $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $vista)
+      $raiz = $base.OpenSubKey("SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")
+      if ($raiz) {
+        foreach ($nombre in $raiz.GetSubKeyNames()) {
+          try {
+            $k = $raiz.OpenSubKey($nombre)
+            if (-not $k) { continue }
+            $dn = [string]$k.GetValue("DisplayName"); $dv = [string]$k.GetValue("DisplayVersion")
+            $k.Close()
+            if ($dn -like $PatronNombre) {
+              $v = Version-De $dv
+              if ($v) { return $v } else { return [version]"0.0.0.0" }
+            }
+          } catch { }
+        }
+      }
+    } catch { }
+    finally { if ($raiz) { $raiz.Close() }; if ($base) { $base.Close() } }
   }
   return $null
 }
@@ -250,7 +271,7 @@ function Servidor-De-Mesh() {
 $Detalle = ""
 $MeshFallo = ""
 try {
-  Anotar "Inicio - cliente $Tenant - equipo $env:COMPUTERNAME - instalador rev 2026-12-16-d"
+  Anotar "Inicio - cliente $Tenant - equipo $env:COMPUTERNAME - instalador rev 2026-12-18-a"
 
   if (-not $SinGlpi) {
     Instalar-Msi-Si-Hace-Falta "glpi-agent" $GlpiMsi @(
@@ -305,6 +326,7 @@ try {
 } catch {
   $Detalle = $_.Exception.Message
   Anotar ("ERROR: " + $Detalle)
+  try { Anotar ("  en: " + ($_.InvocationInfo.PositionMessage -replace "\s+", " ")) } catch { }
 } finally {
   Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 }
