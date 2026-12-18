@@ -100,5 +100,15 @@ document.addEventListener("click", function (ev) {
     var o = ev.target.selectedOptions[0], f = ev.target.form; if (!o || !f) return;
     f.querySelector("[name=rutas]").value = o.getAttribute("data-rutas") || "";
     f.querySelector("[name=excluir]").value = o.getAttribute("data-excluir") || "";
+    var cont = document.getElementById("pol-discos"); if (cont) {
+      cont.textContent = ""; var ds = (o.getAttribute("data-discos") || "").split(";").filter(Boolean);
+      ds.forEach(function (d) {
+        var p = d.split("|"), btn = document.createElement("button");
+        btn.type = "button"; btn.className = "u-b pol-atajo"; btn.setAttribute("data-destino", "#f-pol-eq [name=rutas]");
+        btn.setAttribute("data-valor", p[0] + "\\"); btn.textContent = "Copiar también " + p[0] + " (" + (p[1] || "") + ")";
+        cont.appendChild(btn);
+      });
+      cont.hidden = ds.length === 0;
+    }
   });
 })();

@@ -13,6 +13,7 @@ Diferencias con el modo «servidor» (backupd), que hay que tener presentes:
 from __future__ import annotations
 
 import hmac
+import json
 import re
 import secrets
 import sqlite3
@@ -214,3 +215,29 @@ def filas(conn: sqlite3.Connection, cli: dict, horas_atraso: int, horas_gracia: 
 def quitar(conn: sqlite3.Connection, cli: dict, equipo: str) -> None:
     conn.execute("DELETE FROM backup_s3_equipos WHERE client_id=? AND equipo=?", (cli["id"], equipo))
     conn.commit()
+
+
+def guardar_discos(conn: sqlite3.Connection, cli: dict, equipo: str, discos) -> None:
+    """Discos fijos que informa el equipo (letra, tamaño, libre). Se descarta todo lo que no sea una letra A-Z con números."""
+    limpios = []
+    for d in (discos if isinstance(discos, list) else [])[:26]:
+        try:
+            letra = str(d.get("l", "")).strip().upper()[:1]
+            if letra.isalpha() and letra.isascii():
+                limpios.append({"l": letra, "total": max(0, min(int(d.get("total") or 0), 10**16)),
+                                "libre": max(0, min(int(d.get("libre") or 0), 10**16))})
+        except (AttributeError, ValueError, TypeError):
+            continue
+    conn.execute("UPDATE backup_s3_equipos SET discos=? WHERE client_id=? AND equipo=?", (json.dumps(limpios), cli["id"], equipo))
+    conn.commit()
+
+
+def discos_de(conn: sqlite3.Connection, client_id: int) -> dict[str, list[dict]]:
+    """{equipo: [{l, total, libre}]} solo con los discos que no son C: (la C: ya se copia por C:\\Users)."""
+    out = {}
+    for r in conn.execute("SELECT equipo, discos FROM backup_s3_equipos WHERE client_id=?", (client_id,)):
+        try:
+            out[r["equipo"]] = [d for d in json.loads(r["discos"] or "[]") if d.get("l") != "C"]
+        except ValueError:
+            out[r["equipo"]] = []
+    return out

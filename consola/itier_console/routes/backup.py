@@ -44,7 +44,7 @@ def pantalla(request: Request, slug: str, user: dict = Depends(require_permiso("
                   bk_ok=cfg.backup_enabled, clave_equipo=None, clave_de=None,
                   alertas=backup_svc.alertas_abiertas(conn, cli["id"]), clave=None,
                   reinstalar=backup_svc.reinstalaciones_pendientes(conn, cli["id"]),
-                  pol=pol_svc.leer(conn, cli["id"]), pol_equipos=pol_svc.listar_equipos(conn, cli["id"]),
+                  pol=pol_svc.leer(conn, cli["id"]), pol_equipos=pol_svc.listar_equipos(conn, cli["id"]), discos=s3_svc.discos_de(conn, cli["id"]),
                   pol_base=pol_svc.EXCLUSIONES_BASE, pol_sugeridas=pol_svc.SUGERIDAS, pol_ruta=pol_svc.RUTA_DEFECTO)
 
 
@@ -180,6 +180,7 @@ async def politica(request: Request, clave: str, conn: sqlite3.Connection = Depe
             raise ServiceError("Clave de backup inválida.")
         equipo = backup_svc.limpiar_equipo(str(cuerpo.get("equipo", "")))
         s3_svc.validar_token(conn, cli, equipo, str(cuerpo.get("token", "")))
+        s3_svc.guardar_discos(conn, cli, equipo, cuerpo.get("discos"))
         r = pol_svc.efectiva(conn, cli["id"], equipo)
     except (ValueError, TypeError):
         return JSONResponse({"error": "pedido inválido"}, status_code=400, headers=_NO_CACHE)

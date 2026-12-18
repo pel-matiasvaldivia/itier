@@ -438,7 +438,9 @@ try {
   $polJson = Join-Path $dirK0 "politica.json"
   if (Test-Path (Join-Path $dirK0 "politica.url")) {
     try {
-      $cuerpoP = @{ equipo = (Get-Content (Join-Path $dirK0 "equipo.txt") -Raw).Trim(); token = (Get-Content (Join-Path $dirK0 "reporte.token") -Raw).Trim() } | ConvertTo-Json
+      $discos = @()
+      try { $discos = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object { @{ l = $_.DeviceID.Substring(0,1); total = [int64]$_.Size; libre = [int64]$_.FreeSpace } }) } catch { }
+      $cuerpoP = @{ equipo = (Get-Content (Join-Path $dirK0 "equipo.txt") -Raw).Trim(); token = (Get-Content (Join-Path $dirK0 "reporte.token") -Raw).Trim(); discos = $discos } | ConvertTo-Json -Depth 4
       $pol = Invoke-RestMethod -Method Post -Uri (Get-Content (Join-Path $dirK0 "politica.url") -Raw).Trim() -ContentType "application/json" -Body $cuerpoP -UseBasicParsing
       if ($pol.rutas) { ($pol | ConvertTo-Json -Depth 4) | Set-Content -Path $polJson -Encoding UTF8 }
     } catch { Anotar ("No se pudo pedir la politica de copia (se usa la ultima guardada): " + $_.Exception.Message) }

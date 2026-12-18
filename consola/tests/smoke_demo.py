@@ -612,6 +612,10 @@ if os.environ.get("MOTO_SERVER"):
         check("política: el equipo recibe C:\\Users + la carpeta del cliente y las exclusiones (sin distinguir mayúsculas)",
               _pj.get("rutas") == ["C:\\Users", "C:\\Abaco\\Datos"] and "*.[mM][pP]3" in _pj.get("excluir", []) and "*.[wW][aA][vV]" in _pj.get("excluir", [])
               and "Descargas/" in _pj.get("excluir", []) and "**/$RECYCLE.BIN/" in _pj.get("excluir", []), _pa.text[:200])
+        _pe3.post(_pol_url, json={"equipo": "pc-caja-02", "token": _jb["token"], "discos": [{"l": "C", "total": 5 * 10**11, "libre": 10**11}, {"l": "d", "total": 10**12, "libre": 5 * 10**11}, {"l": "<x>", "total": 1}]})
+        _pdisc = c.get("/clientes/prueba-srl/backup").text
+        check("discos: el panel muestra la D: que informó el equipo y no la C:", "Otros discos: D: (" in _pdisc and "C: (" not in _pdisc and "<x>" not in _pdisc, _pdisc.count("Otros discos"))
+        check("discos: el formulario por equipo ofrece sumarla (data-discos)", 'data-discos="D:|' in _pdisc)
         check("política: con un token ajeno no se entrega", _pe3.post(_pol_url, json={"equipo": "pc-caja-02", "token": "x" * 20}).status_code == 404
               and _pe3.post(_pol_url, json={"equipo": "pc-ventas-01", "token": _jb["token"]}).status_code == 404)
         c.post("/clientes/prueba-srl/backup/politica", data={"equipo": "pc-caja-02", "rutas": "D:\\conta", "excluir": "iso", "csrf": _csrf_p})

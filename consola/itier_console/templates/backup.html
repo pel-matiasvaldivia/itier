@@ -96,7 +96,7 @@
       <tbody>
       {% for f in r.filas %}
       <tr>
-        <td><b>{{ f.equipo }}</b></td>
+        <td><b>{{ f.equipo }}</b>{% if discos is defined and discos.get(f.equipo) %}<br><small class="l-mut">Otros discos: {% for d in discos[f.equipo] %}{{ d.l }}: ({{ tam(d.total) }}){% if not loop.last %} · {% endif %}{% endfor %} — no se copian salvo que los agregues</small>{% endif %}</td>
         <td>{% if f.estado == 'ok' %}<span class="l-pill ok"><i></i>Al día</span>
             {% elif f.estado == 'fallos' %}<span class="l-pill warn"><i></i>Con fallos</span>
             {% elif f.estado == 'atrasado' %}<span class="l-pill bad"><i></i>Atrasado</span>
@@ -146,8 +146,9 @@
         <label>Equipo
           <select name="equipo" id="pol-eq" required>
             <option value="">Elegí…</option>
-            {% for f in r.filas %}<option value="{{ f.equipo }}" data-rutas="{{ (pol_equipos.get(f.equipo, {}).rutas or [])|join('\n') }}" data-excluir="{{ (pol_equipos.get(f.equipo, {}).excluir or [])|join(', ') }}">{{ f.equipo }}{% if pol_equipos.get(f.equipo) %} · con ajustes{% endif %}</option>{% endfor %}
+            {% for f in r.filas %}<option value="{{ f.equipo }}" data-rutas="{{ (pol_equipos.get(f.equipo, {}).rutas or [])|join('\n') }}" data-excluir="{{ (pol_equipos.get(f.equipo, {}).excluir or [])|join(', ') }}" data-discos="{% if discos is defined %}{% for d in discos.get(f.equipo, []) %}{{ d.l }}:|{{ tam(d.total) }}{% if not loop.last %};{% endif %}{% endfor %}{% endif %}">{{ f.equipo }}{% if pol_equipos.get(f.equipo) %} · con ajustes{% endif %}</option>{% endfor %}
           </select></label>
+        <div class="pol-atajos small" id="pol-discos" hidden></div>
         <label>Carpetas adicionales de este equipo <textarea name="rutas" rows="2" maxlength="3000" placeholder="C:\Abaco\Datos" style="width:100%"></textarea></label>
         <label>No copiar (solo en este equipo) <textarea name="excluir" rows="2" maxlength="3000" placeholder="mp3, mp4" style="width:100%"></textarea></label>
         <p class="muted small" style="margin:0">Dejar ambos vacíos quita los ajustes propios del equipo.</p>

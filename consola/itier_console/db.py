@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS backup_s3_equipos (
     ultimo_ok        INTEGER,
     ultimo_bytes     INTEGER,
     ultimo_fallos    INTEGER,
+    discos           TEXT,                      -- JSON: discos fijos que informó el equipo [{l, total, libre}]
     PRIMARY KEY (client_id, equipo)
 );
 
@@ -407,6 +408,9 @@ def _migrar(conn: sqlite3.Connection) -> None:
     bcols = {r["name"] for r in conn.execute("PRAGMA table_info(backup_s3)").fetchall()}
     if bcols and "cuenta" not in bcols:
         conn.execute("ALTER TABLE backup_s3 ADD COLUMN cuenta TEXT")
+    scols = {r["name"] for r in conn.execute("PRAGMA table_info(backup_s3_equipos)").fetchall()}
+    if scols and "discos" not in scols:
+        conn.execute("ALTER TABLE backup_s3_equipos ADD COLUMN discos TEXT")
     acols = {r["name"] for r in conn.execute("PRAGMA table_info(activos)").fetchall()}
     for col in ("glpi_id", "glpi_visto"):
         if acols and col not in acols:
