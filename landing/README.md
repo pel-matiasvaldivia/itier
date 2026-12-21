@@ -11,6 +11,7 @@ CSS y JS va embebido, así que funciona servido por cualquier servidor estático
   renderizado como página HTML, con el mismo diseño. Se enlaza desde el pie de la
   landing. **Generado** (no editar a mano): ver [Regenerar el manual](#regenerar-el-manual).
 - `build-manual.py` — generador de `manual.html` a partir del markdown.
+- `fonts/` — Inter (subconjunto latino, woff2). El generador la incrusta en `manual.html`; la landing la lleva ya incrustada.
 - `docker-compose.yml` — nginx mínimo para servir ambas páginas detrás de NPM.
 
 ## Desplegar detrás del proxy que termina TLS

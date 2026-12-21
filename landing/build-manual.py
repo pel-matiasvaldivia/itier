@@ -2,7 +2,7 @@
 """Genera landing/manual.html a partir de docs/07-manual-operativo.md.
 
 Convierte el manual (Markdown) a una página HTML autónoma, con el mismo diseño
-que la landing (tema claro, misma marca), índice lateral navegable y estilos de
+que la landing (tema claro, Inter incrustada, logo oficial), índice lateral navegable y estilos de
 documento largo. El HTML resultante no tiene dependencias externas.
 
 Uso:
@@ -14,6 +14,7 @@ su propia ubicación).
 """
 from __future__ import annotations
 
+import base64
 import re
 import sys
 from pathlib import Path
@@ -27,6 +28,16 @@ except ImportError:
 RAIZ = Path(__file__).resolve().parents[1]
 ORIGEN = RAIZ / "docs" / "07-manual-operativo.md"
 DESTINO = RAIZ / "landing" / "manual.html"
+FUENTES = RAIZ / "landing" / "fonts"          # Inter (subconjunto latino, woff2): se incrusta en el HTML
+LOGO = RAIZ / "docs" / "brand" / "itier-horizontal.svg"
+
+
+def logo_svg() -> str:
+    """Logo oficial en línea (sin width/height fijos ni título: el enlace ya tiene aria-label)."""
+    t = LOGO.read_text(encoding="utf-8")
+    t = re.sub(r'\swidth="\d+" height="\d+"', "", t, count=1)
+    t = re.sub(r"<title>.*?</title>", "", t)
+    return t.replace('role="img" aria-label="iTiers"', 'aria-hidden="true" focusable="false"').strip()
 
 
 def gh_slug(value: str, separator: str) -> str:
@@ -119,7 +130,10 @@ def main() -> None:
     cuerpo = envolver_tablas(cuerpo)
     cuerpo = marcar_callouts(cuerpo)
 
-    html = PLANTILLA.replace("{{TOC}}", toc_html).replace("{{CUERPO}}", cuerpo)
+    html = PLANTILLA.replace("{{TOC}}", toc_html).replace("{{LOGO}}", logo_svg())
+    for marca, archivo in (("{{F_REG}}", "Inter-Regular"), ("{{F_SEMI}}", "Inter-SemiBold"), ("{{F_DISP}}", "InterDisplay-SemiBold")):
+        html = html.replace(marca, base64.b64encode((FUENTES / f"{archivo}.woff2").read_bytes()).decode())
+    html = html.replace("{{CUERPO}}", cuerpo)   # al final: el texto del manual no debe re-interpretarse
     DESTINO.write_text(html, encoding="utf-8")
 
     # Verificación: todo anclaje interno debe tener su id destino
@@ -136,106 +150,124 @@ PLANTILLA = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#4f46e5">
+<meta name="theme-color" content="#4338ca">
 <meta name="robots" content="noindex, nofollow">
 <title>Manual de operaciones · iTiers</title>
 <meta name="description" content="Manual de procesos y procedimientos para operar la plataforma iTiers.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f46e5'/%3E%3Cstop offset='1' stop-color='%230ea5e9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cg fill='%23fff'%3E%3Crect x='8' y='19' width='16' height='4' rx='2'/%3E%3Crect x='10' y='13' width='12' height='4' rx='2' opacity='.8'/%3E%3Crect x='12' y='7' width='8' height='4' rx='2' opacity='.6'/%3E%3C/g%3E%3C/svg%3E">
 <style>
+  @font-face{font-family:"Inter";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff2;base64,{{F_REG}}) format("woff2")}
+  @font-face{font-family:"Inter";font-weight:600;font-style:normal;font-display:swap;src:url(data:font/woff2;base64,{{F_SEMI}}) format("woff2")}
+  @font-face{font-family:"Inter Display";font-weight:600;font-style:normal;font-display:swap;src:url(data:font/woff2;base64,{{F_DISP}}) format("woff2")}
   :root{
-    --bg:#ffffff;--bg-soft:#f5f7fc;--bg-tint:#eef1ff;
-    --ink:#141a2e;--ink-soft:#41485f;--ink-muted:#7c8399;
-    --line:#e6e9f2;--line-soft:#eef1f7;
-    --brand:#4f46e5;--brand-dark:#4035c9;--brand-2:#0ea5e9;--accent:#f59e0b;--ok:#10b981;
-    --grad:linear-gradient(135deg,#4f46e5 0%,#6366f1 45%,#0ea5e9 100%);
-    --r:12px;--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --bg:#ffffff;--bg-soft:#f6f7f9;
+    --ink:#0b1020;--ink-soft:#454c5e;--ink-muted:#667085;
+    --line:#e2e5eb;--line-strong:#cfd4de;
+    --brand:#4338ca;--brand-ink:#3730a3;--ok:#0f8f6b;
+    --r:10px;
+    --font:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --display:"Inter Display","Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
   }
   *,*::before,*::after{box-sizing:border-box}
   html{scroll-behavior:smooth}
-  body{margin:0;font-family:var(--font);color:var(--ink-soft);background:var(--bg);line-height:1.65;-webkit-font-smoothing:antialiased}
+  body{margin:0;font-family:var(--font);font-size:16px;color:var(--ink-soft);background:var(--bg);line-height:1.7;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
   a{color:var(--brand);text-decoration:none}
   a:hover{text-decoration:underline}
+  :focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:4px}
+  ::selection{background:#dcd9fb;color:var(--ink)}
 
   /* Topbar */
-  .topbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.9);backdrop-filter:saturate(160%) blur(12px);border-bottom:1px solid var(--line-soft)}
-  .topbar-in{max-width:1200px;margin:0 auto;display:flex;align-items:center;gap:16px;height:64px;padding:0 24px}
-  .brand{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--ink);font-size:1.12rem}
-  .brand .mark{width:30px;height:30px;border-radius:8px}
-  .brand small{font-weight:600;color:var(--ink-muted);font-size:.8rem;border-left:1px solid var(--line);padding-left:12px;margin-left:4px}
-  .top-actions{margin-left:auto;display:flex;align-items:center;gap:12px}
-  .top-actions a{font-size:.9rem;font-weight:600;color:var(--ink-soft)}
-  .btn{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:.9rem;padding:9px 16px;border-radius:10px;background:var(--grad);color:#fff}
-  .btn:hover{text-decoration:none;filter:brightness(1.05)}
-  .toc-toggle{display:none;background:none;border:1px solid var(--line);border-radius:9px;padding:8px 12px;font-weight:600;color:var(--ink);cursor:pointer;font-size:.9rem}
+  .topbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.92);backdrop-filter:saturate(160%) blur(10px);border-bottom:1px solid var(--line)}
+  .topbar-in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:16px;height:64px;padding:0 32px}
+  .brand{display:flex;align-items:center;gap:14px;color:var(--ink)}
+  .brand:hover{text-decoration:none}
+  .brand svg{height:28px;width:auto;display:block}
+  .brand small{font-family:var(--mono);font-weight:500;color:var(--ink-muted);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;border-left:1px solid var(--line-strong);padding-left:14px}
+  .top-actions{margin-left:auto;display:flex;align-items:center;gap:20px}
+  .top-actions a{font-size:.9rem;font-weight:500;color:var(--ink-soft)}
+  .top-actions a:hover{color:var(--ink);text-decoration:none}
+  .btn{display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:.9rem;padding:10px 18px;border-radius:8px;background:var(--brand);color:#fff!important}
+  .btn:hover{text-decoration:none;background:var(--brand-ink)}
+  .toc-toggle{display:none;background:none;border:1px solid var(--line-strong);border-radius:8px;padding:8px 12px;font-weight:500;color:var(--ink);cursor:pointer;font-size:.9rem;font-family:var(--font)}
 
   /* Layout */
-  .layout{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:290px 1fr;gap:44px;padding:0 24px}
-  .toc{position:sticky;top:64px;align-self:start;height:calc(100vh - 64px);overflow-y:auto;padding:30px 8px 40px 0}
-  .toc-title{font-size:.75rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-muted);padding:0 12px 12px}
+  .layout{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:280px minmax(0,1fr);gap:64px;padding:0 32px}
+  .toc{position:sticky;top:64px;align-self:start;height:calc(100vh - 64px);overflow-y:auto;padding:36px 8px 40px 0}
+  .toc-title{font-family:var(--mono);font-size:.72rem;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-muted);padding:0 0 14px}
   .toc ul{list-style:none;margin:0;padding:0}
-  .toc ul ul{margin-left:12px;border-left:1px solid var(--line-soft)}
-  .toc li a{display:block;padding:5px 12px;font-size:.86rem;color:var(--ink-soft);border-left:2px solid transparent;margin-left:-1px;line-height:1.4}
-  .toc li a:hover{color:var(--brand);text-decoration:none}
+  .toc ul ul{margin-left:0;padding-left:12px}
+  .toc li a{display:block;padding:5px 12px;font-size:.86rem;color:var(--ink-soft);border-left:2px solid var(--line);line-height:1.4}
+  .toc li a:hover{color:var(--ink);text-decoration:none;border-left-color:var(--line-strong)}
   .toc li a[data-lvl="3"]{font-size:.8rem;color:var(--ink-muted)}
-  .toc li a.active{color:var(--brand);border-left-color:var(--brand);background:var(--bg-tint);font-weight:700;border-radius:0 6px 6px 0}
+  .toc li a.active{color:var(--brand-ink);border-left-color:var(--brand);font-weight:600}
 
   /* Documento */
-  .doc{min-width:0;padding:34px 0 80px;max-width:820px}
-  .doc h1{font-size:clamp(1.8rem,4vw,2.5rem);color:var(--ink);letter-spacing:-.02em;line-height:1.15;margin:0 0 .4em}
-  .doc h2{font-size:1.5rem;color:var(--ink);letter-spacing:-.02em;margin:2.4em 0 .7em;padding-top:1.1em;border-top:1px solid var(--line-soft)}
-  .doc h3{font-size:1.16rem;color:var(--ink);margin:1.9em 0 .5em}
-  .doc h4{font-size:1rem;color:var(--ink);margin:1.5em 0 .4em}
+  .doc{min-width:0;padding:44px 0 96px;max-width:800px}
+  .doc h1,.doc h2{font-family:var(--display);font-weight:600;color:var(--ink);letter-spacing:-.025em;line-height:1.14}
+  .doc h3,.doc h4{font-family:var(--font);font-weight:600;color:var(--ink);letter-spacing:-.012em}
+  .doc h1{font-size:clamp(2rem,4vw,2.8rem);letter-spacing:-.03em;margin:0 0 .5em}
+  .doc h2{font-size:1.65rem;margin:2.6em 0 .7em;padding-top:1.2em;border-top:1px solid var(--ink)}
+  .doc h3{font-size:1.14rem;margin:2em 0 .5em}
+  .doc h4{font-size:1rem;margin:1.5em 0 .4em}
   .doc h2,.doc h3,.doc h4{scroll-margin-top:84px}
   .doc p{margin:0 0 1.05em}
   .doc ul,.doc ol{margin:0 0 1.15em;padding-left:1.4em}
   .doc li{margin:.3em 0}
-  .doc li::marker{color:var(--brand)}
-  .doc strong{color:var(--ink);font-weight:700}
+  .doc li::marker{color:var(--ink-muted)}
+  .doc strong{color:var(--ink);font-weight:600}
   .doc hr{border:none;border-top:1px solid var(--line);margin:2.4em 0}
-  .doc a[href^="#"]{color:var(--brand);font-weight:600}
+  .doc hr + h2{border-top:0;margin-top:.6em;padding-top:0}
+  .doc hr{margin:2.4em 0 1.6em;border-top-color:var(--ink)}
+  .doc a[href^="#"]{color:var(--brand);font-weight:500;text-decoration:underline;text-decoration-color:#c9c5f3;text-underline-offset:3px}
+  .doc a[href^="#"]:hover{text-decoration-color:var(--brand)}
 
   /* Referencias internas de-linkadas */
-  .xref{color:var(--ink);font-weight:600;border-bottom:1px dotted var(--ink-muted);cursor:help}
+  .xref{color:var(--ink);font-weight:500;border-bottom:1px dotted var(--ink-muted);cursor:help}
 
   /* Código */
-  .doc code{font-family:var(--mono);font-size:.86em;background:var(--bg-tint);color:var(--brand-dark);padding:.13em .4em;border-radius:5px}
-  .doc pre{background:#0f1424;color:#e6e9f5;padding:18px 20px;border-radius:var(--r);overflow-x:auto;margin:0 0 1.3em;line-height:1.55;font-size:.85rem}
-  .doc pre code{background:none;color:inherit;padding:0;font-size:inherit}
+  .doc code{font-family:var(--mono);font-size:.86em;background:var(--bg-soft);border:1px solid var(--line);color:var(--ink);padding:.08em .38em;border-radius:5px}
+  .doc pre{background:var(--ink);color:#dfe4f1;padding:18px 20px;border-radius:var(--r);overflow-x:auto;margin:0 0 1.3em;line-height:1.55;font-size:.85rem}
+  .doc pre code{background:none;border:0;color:inherit;padding:0;font-size:inherit}
 
   /* Tablas */
-  .table-wrap{overflow-x:auto;margin:0 0 1.4em;border:1px solid var(--line);border-radius:var(--r)}
+  .table-wrap{overflow-x:auto;margin:0 0 1.5em;border:1px solid var(--line-strong);border-radius:var(--r)}
   .doc table{border-collapse:collapse;width:100%;font-size:.9rem;background:#fff}
-  .doc th,.doc td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line-soft);vertical-align:top}
-  .doc thead th{background:var(--bg-soft);color:var(--ink);font-weight:700;font-size:.82rem;letter-spacing:.01em;border-bottom:1px solid var(--line)}
+  .doc th,.doc td{text-align:left;padding:11px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+  .doc thead th{background:var(--bg-soft);color:var(--ink);font-family:var(--mono);font-weight:500;font-size:.72rem;letter-spacing:.07em;text-transform:uppercase;border-bottom:1px solid var(--line-strong)}
   .doc tbody tr:last-child td{border-bottom:none}
   .doc tbody tr:hover{background:var(--bg-soft)}
 
   /* Citas / callouts */
-  .doc blockquote{margin:0 0 1.3em;padding:14px 20px;background:var(--bg-soft);border-left:3px solid var(--brand-2);border-radius:0 var(--r) var(--r) 0;color:var(--ink-soft)}
+  .doc blockquote{margin:0 0 1.3em;padding:16px 22px;background:var(--bg-soft);border:1px solid var(--line);border-left:3px solid var(--ink);border-radius:0 var(--r) var(--r) 0;color:var(--ink-soft)}
   .doc blockquote p{margin:0}
   .doc blockquote p+p{margin-top:.6em}
-  .doc blockquote.warn{background:#fffaf0;border-left-color:var(--accent)}
+  .doc blockquote.warn{background:#fdf8ec;border-color:#efe2bd;border-left-color:#b7791f}
 
   /* Badge de fase */
-  .badge-fase{display:inline-block;background:var(--bg-tint);color:var(--brand);font-size:.72em;font-weight:800;letter-spacing:.02em;padding:.15em .55em;border-radius:999px;border:1px solid #dfe3ff;vertical-align:middle;white-space:nowrap}
+  .badge-fase{display:inline-block;background:#f0effc;color:var(--brand-ink);font-family:var(--mono);font-size:.7em;font-weight:500;letter-spacing:.03em;padding:.15em .55em;border-radius:5px;border:1px solid #dcd9fb;vertical-align:middle;white-space:nowrap}
 
   /* Volver arriba */
-  .totop{position:fixed;right:22px;bottom:22px;width:44px;height:44px;border-radius:50%;background:var(--grad);color:#fff;border:none;cursor:pointer;box-shadow:0 10px 24px -8px rgba(79,70,229,.6);opacity:0;pointer-events:none;transition:opacity .25s;display:grid;place-items:center;font-size:1.1rem;z-index:40}
+  .totop{position:fixed;right:22px;bottom:22px;width:44px;height:44px;border-radius:8px;background:var(--ink);color:#fff;border:none;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .25s;display:grid;place-items:center;font-size:1.1rem;z-index:40}
   .totop.show{opacity:1;pointer-events:auto}
 
   /* Footer */
-  footer{background:var(--ink);color:#9aa3ba;padding:34px 0}
-  .foot-in{max-width:1200px;margin:0 auto;padding:0 24px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:.85rem}
+  footer{background:#070b17;color:#98a1b8;padding:36px 0}
+  .foot-in{max-width:1240px;margin:0 auto;padding:0 32px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:.85rem}
   footer a{color:#c7cdde}
 
-  @media (max-width:900px){
-    .layout{grid-template-columns:1fr;gap:0}
+  @media (max-width:1000px){
+    .layout{grid-template-columns:minmax(0,1fr);gap:0;padding:0 24px}
+    .topbar-in{padding:0 24px}
     .toc{position:static;height:auto;overflow:visible;padding:16px 0;border-bottom:1px solid var(--line);display:none}
     .toc.open{display:block}
     .toc-toggle{display:inline-block}
     .top-actions .hide-sm{display:none}
-    .doc{padding:26px 0 70px}
+    .doc{padding:30px 0 72px}
+    .foot-in{padding:0 24px}
+  }
+  @media (max-width:520px){
+    .brand small{display:none}
   }
   @media print{
     .topbar,.toc,.totop,footer{display:none}
@@ -251,10 +283,7 @@ PLANTILLA = r"""<!doctype html>
 
 <div class="topbar">
   <div class="topbar-in">
-    <a class="brand" href="index.html">
-      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)"/><g fill="#fff"><rect x="8" y="19" width="16" height="4" rx="2"/><rect x="10" y="13" width="12" height="4" rx="2" opacity=".82"/><rect x="12" y="7" width="8" height="4" rx="2" opacity=".6"/></g></svg>
-      iTiers <small>Manual de operaciones</small>
-    </a>
+    <a class="brand" href="index.html" aria-label="iTiers — inicio">{{LOGO}} <small>Manual de operaciones</small></a>
     <div class="top-actions">
       <button class="toc-toggle" id="tocToggle" aria-expanded="false">Contenido ▾</button>
       <a class="hide-sm" href="index.html">← Volver al inicio</a>
