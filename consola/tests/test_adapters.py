@@ -428,6 +428,7 @@ check("zbx: proxy.create manda PSK identity+key",
 hupd = next((r for r in captured if r["body"].get("method") == "host.update"), None)
 check("zbx: host.update asigna proxyid y grupos",
       hupd and hupd["body"]["params"]["proxyid"] == "9"
+      and hupd["body"]["params"].get("monitored_by") == 1      # sin esto Zabbix 7 responde «proxyid: value must be 0»
       and any(g["groupid"] == "5" for g in hupd["body"]["params"]["groups"]))
 
 # ── GLPI: criticidad (curación de CMDB) ──────────────────────────────────────

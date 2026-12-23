@@ -358,13 +358,15 @@ class ZabbixClient:
         """Asigna un host al proxy del cliente y lo suma a su grupo."""
         if self.demo:
             return
-        # ⚠ 7.0: en host.update el campo es proxyid; los grupos se reemplazan con
-        #   la lista completa, así que primero leemos los actuales y agregamos.
+        # ⚠ 7.0: el host se monitorea «por proxy» con monitored_by=1 + proxyid (con monitored_by=0, que es lo
+        #   que trae un host por servidor, Zabbix rechaza proxyid: «value must be 0»); los grupos se reemplazan
+        #   con la lista completa, así que primero leemos los actuales y agregamos.
         actuales = self._rpc("host.get", {"hostids": [hostid], "selectHostGroups": ["groupid"]})
         grupos = {g["groupid"] for g in (actuales[0].get("hostgroups", []) if actuales else [])}
         grupos.add(groupid)
         self._rpc("host.update", {
             "hostid": hostid,
+            "monitored_by": 1,
             "proxyid": proxyid,
             "groups": [{"groupid": g} for g in grupos],
         })
