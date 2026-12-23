@@ -410,7 +410,9 @@ check("operador crea usuario de portal", r.url.path == "/clientes/prueba-srl" an
 pc = TestClient(app, follow_redirects=True)
 html = pc.get("/login").text
 r = pc.post("/login", data={"username": "cliente1", "password": "clave-portal-1", "csrf": csrf_de(html)})
-check("cliente: login → enrolar 2FA", r.url.path == "/login/2fa/enrolar", r.url.path)
+check("cliente: clave temporal → primero cambia la clave", r.url.path == "/login/cambiar-clave", r.url.path)
+r = pc.post("/login/cambiar-clave", data={"nueva": "clave-nueva-portal", "repetir": "clave-nueva-portal", "csrf": csrf_de(r.text)})
+check("cliente: después de cambiar la clave, enrolar 2FA", r.url.path == "/login/2fa/enrolar", r.url.path)
 m = re.search(r'class="codebox"><code>([^<]+)</code>', r.text)
 csecret = m.group(1) if m else ""
 r = pc.post("/login/2fa/enrolar", data={"code": pyotp.TOTP(csecret).now(), "csrf": csrf_de(r.text)})
@@ -814,6 +816,8 @@ def _login_operador(usuario, clave):
     t = TestClient(app, follow_redirects=True)
     html_ = t.get("/login").text
     r_ = t.post("/login", data={"username": usuario, "password": clave, "csrf": csrf_de(html_)})
+    if r_.url.path == "/login/cambiar-clave":
+        r_ = t.post("/login/cambiar-clave", data={"nueva": "Clave-Propia-123", "repetir": "Clave-Propia-123", "csrf": csrf_de(r_.text)})
     m_ = re.search(r'class="codebox"><code>([^<]+)</code>', r_.text)
     sec = m_.group(1) if m_ else ""
     r_ = t.post("/login/2fa/enrolar", data={"code": pyotp.TOTP(sec).now(), "csrf": csrf_de(r_.text)})
@@ -930,6 +934,19 @@ check("usuarios: el técnico ascendido a PM ya ve auditoría", "Auditoría" in t
 r = c.post(f"/usuarios/{uid_jp}/clave", data={"csrf": csrf_de(c.get("/usuarios").text)})
 clave_nueva = re.search(r"Clave:\s+([^\s<]+)", r.text).group(1)
 check("usuarios: reiniciar clave genera otra y la muestra una vez", "Clave reiniciada" in r.text and clave_nueva != clave_jp)
+import sqlite3 as _sq3
+_cx = _sq3.connect(os.environ["ITIER_CONSOLE_DB"]); _cx.row_factory = _sq3.Row
+_fj = _cx.execute("SELECT totp_secret, totp_confirmed FROM users WHERE id=?", (uid_jp,)).fetchone()
+check("usuarios: reiniciar clave también desvincula el segundo factor", _fj["totp_secret"] is None and _fj["totp_confirmed"] == 0, dict(_fj))
+_tr = TestClient(app, follow_redirects=True)
+_rr = _tr.post("/login", data={"username": "jperez", "password": clave_nueva, "csrf": csrf_de(_tr.get("/login").text)})
+check("usuarios: tras reiniciar, primero cambia la clave temporal", _rr.url.path == "/login/cambiar-clave", _rr.url.path)
+_rr = _tr.post("/login/cambiar-clave", data={"nueva": "Clave-Despues-Reset1", "repetir": "Clave-Despues-Reset1", "csrf": csrf_de(_rr.text)})
+check("usuarios: y recién después configura el 2FA de nuevo (no el código viejo)", _rr.url.path == "/login/2fa/enrolar", _rr.url.path)
+check("usuarios: sin enrolar el 2FA no entra a nada", _tr.get("/usuarios").url.path == "/login")
+_rr = _tr.post("/login/2fa/enrolar", data={"code": pyotp.TOTP(re.search(r'class="codebox"><code>([^<]+)</code>', _rr.text).group(1)).now(), "csrf": csrf_de(_rr.text)})
+check("usuarios: con el 2FA nuevo confirmado entra", _rr.url.path in ("/", "/cambiar-clave") and _tr.get("/").url.path == "/", _rr.url.path)
+_cx.close()
 r = c.post(f"/usuarios/{uid_jp}/baja", data={"csrf": csrf_de(c.get("/usuarios").text)})
 check("usuarios: baja en todos los sistemas", "dado de baja" in r.text)
 tbaja = TestClient(app, follow_redirects=True)
@@ -1403,6 +1420,8 @@ c.post(f"/clientes/canal-sa/portal-usuarios/{_pid}/email", data={"email": "ronan
 pcs = TestClient(app, follow_redirects=True)
 _h = pcs.get("/login").text
 _r = pcs.post("/login", data={"username": "ronan.cp", "password": "Clave-Portal-123", "csrf": csrf_de(_h)})
+if _r.url.path == "/login/cambiar-clave":
+    _r = pcs.post("/login/cambiar-clave", data={"nueva": "Clave-Portal-Nueva1", "repetir": "Clave-Portal-Nueva1", "csrf": csrf_de(_r.text)})
 _sec = re.search(r'class="codebox"><code>([^<]+)</code>', _r.text).group(1)
 _r = pcs.post("/login/2fa/enrolar", data={"code": pyotp.TOTP(_sec).now(), "csrf": csrf_de(_r.text)})
 if _r.url.path == "/cambiar-clave":

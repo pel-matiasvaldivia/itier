@@ -211,11 +211,13 @@ def asegurar_cuenta_glpi(conn, cfg, actor: str, uid: int) -> str:
 
 
 def reiniciar_clave(conn: sqlite3.Connection, cfg, actor: str, uid: int) -> tuple[str, dict]:
-    """Clave nueva en los tres sistemas (en Mesh se recrea la cuenta: la API no permite fijar la clave de otro)."""
+    """Clave nueva en los tres sistemas (en Mesh se recrea la cuenta: la API no permite fijar la clave de otro)
+    y 2FA reiniciado: al entrar cambia la clave temporal y vuelve a configurar el segundo factor."""
     u = _fila(conn, uid)
     clave = generar_clave()
-    conn.execute("UPDATE users SET password_hash=?, must_change_pw=1, failed_count=0, locked_until=NULL WHERE id=?",
-                 (security.hash_password(clave), uid))
+    # Se desvincula también el segundo factor: tras cambiar la clave temporal tiene que configurarlo de nuevo.
+    conn.execute("UPDATE users SET password_hash=?, must_change_pw=1, failed_count=0, locked_until=NULL, "
+                 "totp_secret=NULL, totp_confirmed=0 WHERE id=?", (security.hash_password(clave), uid))
     conn.commit()
     if cfg.mesh_enabled and _mesh_aplica(u["rol"]):
         try:

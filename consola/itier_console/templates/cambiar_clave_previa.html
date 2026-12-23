@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Elegí tu contraseña · Consola de iTiers{% endblock %}
+{% block auth %}
+  <h1>Elegí tu contraseña</h1>
+  <p class="muted">Tu clave era temporal{% if pending_user %} ({{ pending_user }}){% endif %}. Elegí una nueva; después te pedimos configurar el segundo factor (2FA).</p>
+  <form method="post" action="/login/cambiar-clave" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Nueva contraseña <span class="muted small">(mínimo 10 caracteres)</span>
+      <input type="password" name="nueva" autocomplete="new-password" required autofocus>
+    </label>
+    <label>Repetir nueva contraseña
+      <input type="password" name="repetir" autocomplete="new-password" required>
+    </label>
+    <button class="btn btn-primary" type="submit">Guardar y continuar</button>
+  </form>
+{% endblock %}

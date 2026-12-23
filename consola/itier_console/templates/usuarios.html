@@ -133,7 +133,7 @@ Clave:   {{ nueva.clave }}</pre>
           <div class="u-last" style="margin-top:.4rem">Último ingreso: {{ u.last_login or 'nunca' }}</div>
         </div>
         <div class="u-act">
-          <form method="post" action="/usuarios/{{ u.id }}/clave" class="inline" onsubmit="return confirm('¿Reiniciar la clave de {{ u.username }} en todos los sistemas?')">
+          <form method="post" action="/usuarios/{{ u.id }}/clave" class="inline" onsubmit="return confirm('¿Reiniciar la clave de {{ u.username }} en todos los sistemas? También se desvincula su segundo factor (2FA): al entrar cambia la clave y lo configura de nuevo.')">
             <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">🔑 Reiniciar clave</button></form>
           {% if u.id != yo %}
             {% if u.disabled %}

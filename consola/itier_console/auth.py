@@ -4,7 +4,8 @@ Flujo:
   1. POST /login            — usuario + contraseña (Argon2id, con lockout).
   2a. Si el usuario no tiene TOTP confirmado  → /login/2fa/enrolar (QR + verificación).
   2b. Si ya lo tiene                          → /login/2fa (pide el código).
-  3. Sesión establecida. Si must_change_pw    → se fuerza /cambiar-clave.
+  1b. Si must_change_pw (clave temporal)      → primero /login/cambiar-clave, y recién después 2a/2b.
+  3. Sesión establecida.
 
 Mientras el 1er factor está validado pero el 2º no, la sesión está en un estado
 intermedio ("totp"/"enroll") que NO da acceso a las rutas protegidas.
@@ -33,9 +34,12 @@ def destino_seguro(ruta: str | None) -> str | None:
 
 def _finalizar_login(request: Request, user: sqlite3.Row) -> None:
     siguiente = destino_seguro(request.session.get("next"))
+    aviso = request.session.get("aviso_previo")     # resultado del cambio de clave hecho antes del 2º factor
     request.session.clear()
     if siguiente:
         request.session["next"] = siguiente
+    if aviso:
+        flash(request, aviso[0], aviso[1])
     request.session["uid"] = int(user["id"])
     request.session["user"] = user["username"]
     request.session["is_admin"] = bool(user["is_admin"])
@@ -93,6 +97,10 @@ def login_post(
         request.session["next"] = siguiente
     request.session["pending_uid"] = int(user["id"])
     request.session["pending_user"] = user["username"]
+    if user["must_change_pw"]:
+        # Clave temporal (alta o reinicio): primero se cambia la clave y recién después se pide / configura el 2º factor.
+        request.session["stage"] = "cambiar"
+        return RedirectResponse("/login/cambiar-clave", status_code=303)
     if user["totp_secret"] and user["totp_confirmed"]:
         request.session["stage"] = "totp"
         return RedirectResponse("/login/2fa", status_code=303)
@@ -195,6 +203,66 @@ def enrolar_post(
     return RedirectResponse("/login/2fa/enrolar", status_code=303)
 
 
+# ── Cambio de clave temporal ANTES del segundo factor ───────────────────────
+
+def _propagar(request: Request, conn: sqlite3.Connection, uid: int, nueva: str) -> tuple[list[str], list[str]]:
+    """Lleva la clave nueva a GLPI / Zabbix / MeshCentral. → (sistemas ok, sistemas con error)."""
+    from .services import usuarios as usuarios_svc
+    try:
+        estados = usuarios_svc.propagar_clave(conn, request.app.state.cfg, uid, nueva)
+    except Exception:  # noqa: BLE001 — el cambio en la consola ya está hecho; no se corta por un sistema caído
+        estados = {"consola": "error"}
+    nombres = {"glpi": "GLPI", "zbx": "Zabbix", "mesh": "MeshCentral"}
+    return ([nombres[k] for k, v in estados.items() if v == "ok" and k in nombres],
+            [nombres.get(k, k) for k, v in estados.items() if v.startswith("error")])
+
+
+@router.get("/login/cambiar-clave", response_class=HTMLResponse)
+def cambiar_clave_previa_form(request: Request):
+    if request.session.get("stage") != "cambiar":
+        return RedirectResponse("/login", status_code=303)
+    return render(request, "cambiar_clave_previa.html", user=None, pending_user=request.session.get("pending_user"))
+
+
+@router.post("/login/cambiar-clave")
+def cambiar_clave_previa_post(
+    request: Request,
+    nueva: str = Form(...),
+    repetir: str = Form(...),
+    csrf: str = Form(""),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    if request.session.get("stage") != "cambiar":
+        return RedirectResponse("/login", status_code=303)
+    if not security.verificar_csrf(request.session, csrf):
+        flash(request, "Sesión expirada, reintentá.", "error")
+        return RedirectResponse("/login", status_code=303)
+    user = security.obtener_usuario_id(conn, request.session.get("pending_uid"))
+    if not user:
+        request.session.clear()
+        return RedirectResponse("/login", status_code=303)
+    if len(nueva) < 10:
+        flash(request, "La nueva contraseña debe tener al menos 10 caracteres.", "error")
+        return RedirectResponse("/login/cambiar-clave", status_code=303)
+    if nueva != repetir:
+        flash(request, "Las contraseñas no coinciden.", "error")
+        return RedirectResponse("/login/cambiar-clave", status_code=303)
+
+    security.cambiar_password(conn, int(user["id"]), nueva)
+    audit.registrar(conn, user["username"], "clave.cambiada", {"etapa": "previa al 2fa"})
+    oks, fallos = _propagar(request, conn, int(user["id"]), nueva)
+    if fallos:
+        request.session["aviso_previo"] = [f"Contraseña actualizada en la consola, pero NO en {', '.join(fallos)}: avisá a un administrador (puede usar «Reiniciar clave»).", "error"]
+    else:
+        request.session["aviso_previo"] = ["Contraseña actualizada" + (f" también en {', '.join(oks)}" if oks else "") + ".", "ok"]
+    # Ahora sí el segundo factor: confirmar el que tiene, o configurar uno nuevo.
+    if user["totp_secret"] and user["totp_confirmed"]:
+        request.session["stage"] = "totp"
+        return RedirectResponse("/login/2fa", status_code=303)
+    request.session["stage"] = "enroll"
+    return RedirectResponse("/login/2fa/enrolar", status_code=303)
+
+
 # ── Cambio de contraseña (forzado tras el alta, o voluntario) ───────────────
 
 @router.get("/cambiar-clave", response_class=HTMLResponse)
@@ -236,14 +304,7 @@ def cambiar_clave_post(
     request.session["must_change"] = False
     audit.registrar(conn, user["username"], "clave.cambiada", {})
     # Los operadores tienen la misma clave en GLPI, Zabbix y MeshCentral: se actualiza también allá.
-    from .services import usuarios as usuarios_svc
-    try:
-        estados = usuarios_svc.propagar_clave(conn, request.app.state.cfg, u["uid"], nueva)
-    except Exception:  # noqa: BLE001 — el cambio en la consola ya está hecho; no se corta por un sistema caído
-        estados = {"consola": "error"}
-    nombres = {"glpi": "GLPI", "zbx": "Zabbix", "mesh": "MeshCentral"}
-    fallos = [f"{nombres.get(k, k)}" for k, v in estados.items() if v.startswith("error")]
-    oks = [nombres[k] for k, v in estados.items() if v == "ok"]
+    oks, fallos = _propagar(request, conn, u["uid"], nueva)
     if fallos:
         flash(request, "Contraseña actualizada en la consola" + (f" y {', '.join(oks)}" if oks else "") +
               f", pero NO se pudo actualizar en {', '.join(fallos)}: avisá a un administrador (puede usar «Reiniciar clave»).", "error")

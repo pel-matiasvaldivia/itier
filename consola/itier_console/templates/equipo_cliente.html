@@ -63,7 +63,7 @@ Clave:   {{ nueva.clave }}</pre>
             {% for k, v in roles_dar %}<option value="{{ k }}" {{ 'selected' if k == u.rol }}>{{ v }}</option>{% endfor %}
           </select></form>
         <div class="acciones">
-          <form method="post" action="/clientes/{{ cli.slug }}/equipo/{{ u.id }}/clave" class="inline" onsubmit="return confirm('¿Reiniciar la clave de {{ u.username }}?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Reiniciar clave</button></form>
+          <form method="post" action="/clientes/{{ cli.slug }}/equipo/{{ u.id }}/clave" class="inline" onsubmit="return confirm('¿Reiniciar la clave de {{ u.username }}? También se desvincula su segundo factor (2FA): al entrar cambia la clave y lo configura de nuevo.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Reiniciar clave</button></form>
           {% if u.disabled %}<form method="post" action="/clientes/{{ cli.slug }}/equipo/{{ u.id }}/alta" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Activar</button></form>
           {% else %}<form method="post" action="/clientes/{{ cli.slug }}/equipo/{{ u.id }}/baja" class="inline" onsubmit="return confirm('¿Dar de baja a {{ u.username }}? Pierde el acceso al instante.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b" type="submit">Dar de baja</button></form>{% endif %}
           <form method="post" action="/clientes/{{ cli.slug }}/equipo/{{ u.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar definitivamente a {{ u.username }}?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b danger" type="submit">Eliminar</button></form>
