@@ -431,6 +431,13 @@ check("zbx: host.update asigna proxyid y grupos",
       and hupd["body"]["params"].get("monitored_by") == 1      # sin esto Zabbix 7 responde «proxyid: value must be 0»
       and any(g["groupid"] == "5" for g in hupd["body"]["params"]["groups"]))
 
+captured.clear()
+with zbx_mod.cliente(cfg) as _zz:
+    _zz.desvincular_host("601")
+_hd = next((r for r in captured if r["body"].get("method") == "host.update"), None)
+check("zbx: desvincular deja monitored_by=0 y proxyid=0 (sin tocar grupos)",
+      _hd and _hd["body"]["params"] == {"hostid": "601", "monitored_by": 0, "proxyid": "0"}, _hd)
+
 # ── GLPI: criticidad (curación de CMDB) ──────────────────────────────────────
 captured.clear()
 with glpi_mod.cliente(cfg) as g:

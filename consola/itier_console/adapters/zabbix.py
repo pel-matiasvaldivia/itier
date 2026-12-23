@@ -371,6 +371,13 @@ class ZabbixClient:
             "groups": [{"groupid": g} for g in grupos],
         })
 
+    def desvincular_host(self, hostid: str) -> None:
+        """Quita el host del proxy: vuelve a monitorearse por el servidor (clientes sin appliance, con «equipo central»).
+        El grupo del cliente se conserva. En 7.0 monitored_by=0 exige proxyid=0."""
+        if self.demo:
+            return
+        self._rpc("host.update", {"hostid": hostid, "monitored_by": 0, "proxyid": "0"})
+
     # -- descubrimiento de red (regla de Zabbix que corre el PROXY del cliente) ----------------------
 
     # Tipos de check de descubrimiento de Zabbix: 12 = ICMP ping · 8 = TCP (el 9 es «agente Zabbix» y exige clave).

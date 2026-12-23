@@ -49,7 +49,15 @@
               <input type="hidden" name="host_label" value="{{ h.host }}">
               <button class="btn btn-sm btn-primary" type="submit">Vincular</button>
             </form>
-            {% else %}—{% endif %}
+            {% else %}
+            <form method="post" action="/clientes/{{ cli.slug }}/agentes/desvincular" class="inline"
+                  onsubmit="return confirm('Desvincular {{ h.host }} del proxy: lo monitorea el servidor directamente (usar cuando el cliente NO tiene appliance y reporta por el equipo central). ¿Seguro?');">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="hostid" value="{{ h.hostid }}">
+              <input type="hidden" name="host_label" value="{{ h.host }}">
+              <button class="btn btn-sm" type="submit">Desvincular</button>
+            </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}

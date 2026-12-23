@@ -340,6 +340,11 @@ check("agentes: lista hosts de demo", "SRV-DC01" in ag)
 r = c.post("/clientes/prueba-srl/agentes/vincular",
            data={"hostid": "501", "host_label": "SRV-DC01", "csrf": csrf_de(ag)})
 check("vincular host → ok", r.status_code == 200 and "vinculado" in r.text.lower())
+_hid = re.search(r'name="hostid" value="([^"]+)"', ag).group(1)
+_rd = c.post("/clientes/prueba-srl/agentes/desvincular", data={"hostid": _hid, "host_label": "SRV-DC01", "csrf": csrf_de(r.text)})
+check("desvincular host → ok y queda auditado", "desvinculado del proxy" in _rd.text and
+      "agente.desvinculado" in c.get("/auditoria").text)
+check("desvincular sin CSRF válido no hace nada", "Sesión expirada" in c.post("/clientes/prueba-srl/agentes/desvincular", data={"hostid": _hid, "csrf": "x"}).text)
 
 # 7b) Descubrimiento de red: alta de rango + credencial SNMP (demo → aplicado)
 dsc = c.get("/clientes/prueba-srl/descubrimiento")

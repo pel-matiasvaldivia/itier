@@ -23,6 +23,13 @@ def panel(cfg, cli: dict) -> dict:
     return {"proxy": proxy, "hosts": hosts}
 
 
+def desvincular(cfg, hostid: str) -> None:
+    """Deja el host sin proxy (lo monitorea el servidor): para clientes que usan el «equipo central» de Windows,
+    donde los agentes reportan directo al servidor a través del relay y NO hay proxy."""
+    with zbx_mod.cliente(cfg) as z:
+        z.desvincular_host(hostid)
+
+
 def vincular(cfg, cli: dict, hostid: str) -> None:
     proxyid = cli.get("zbx_proxy_id")
     groupid = cli.get("zbx_hostgroup_id")
