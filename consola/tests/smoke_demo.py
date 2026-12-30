@@ -783,6 +783,8 @@ check("despliegue: el enlace respeta el tope de usos (1 equipo)", TestClient(app
 check("despliegue: la clave temporal no queda en la auditoría", "Clave-Temporal-Despliegue" not in c.get("/auditoria").text and "despliegue.paquete.generado" in c.get("/auditoria").text)
 _r2 = c.post(_DEP, data={**{k: v for k, v in _form.items() if k != "instalar_itiers"}, "prefijo": "", "csrf": csrf_de(_pag.text)})
 _xml2 = _zip.ZipFile(_io.BytesIO(_r2.content)).read("ventoy/script/itier-prueba-srl-win11.xml")
+_ps1 = open("itier_console/deploy_templates/windows.ps1.tmpl", encoding="utf-8").read()
+check("instalador: en Windows de 32 bits usa los MSI x86 / i386", "Is64BitOperatingSystem" in _ps1 and "GLPI-Agent-1.7.3-x86.msi" in _ps1 and "windows-i386" in _ps1)
 check("despliegue: sin agentes ni prefijo no baja nada ni renombra", b"descargar" not in _xml2 and b"Rename-Computer" not in _xml2 and b"shutdown" not in _xml2)
 
 # Despliegue por la red (PXE con iVentoy): la misma plantilla desatendida, sin ventoy.json

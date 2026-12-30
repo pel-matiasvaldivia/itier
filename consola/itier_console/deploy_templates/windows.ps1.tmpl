@@ -56,6 +56,14 @@ $CloudflaredUrl = "@@CLOUDFLARED_URL@@"
 $TunelHost  = "@@ZBX_TUNNEL_HOST@@"
 $CfId       = "@@CF_ID@@"
 $CfSecret   = "@@CF_SECRET@@"
+# Windows de 32 bits (msiexec 1633 = "paquete no soportado en esta plataforma"): se usan los MSI x86 / i386.
+$Es64 = $true
+try { $Es64 = [Environment]::Is64BitOperatingSystem } catch { $Es64 = ($env:PROCESSOR_ARCHITECTURE -ne "x86" -or [bool]$env:PROCESSOR_ARCHITEW6432) }
+if (-not $Es64) {
+  # GLPI Agent dejo de publicar MSI de 32 bits despues de la 1.7.3 (sirve igual con GLPI 10).
+  $GlpiMsi = $GlpiMsi -replace "/download/[^/]+/GLPI-Agent-[^/]+-x64\.msi$", "/download/1.7.3/GLPI-Agent-1.7.3-x86.msi"
+  $ZbxMsi  = $ZbxMsi  -replace "windows-amd64", "windows-i386"
+}
 $Tmp        = Join-Path $env:TEMP "itier-instalador"
 $LogDir     = Join-Path $env:ProgramData "iTier"
 New-Item -ItemType Directory -Force -Path $Tmp, $LogDir | Out-Null
@@ -271,7 +279,8 @@ function Servidor-De-Mesh() {
 $Detalle = ""
 $MeshFallo = ""
 try {
-  Anotar "Inicio - cliente $Tenant - equipo $env:COMPUTERNAME - instalador rev 2026-12-18-a"
+  Anotar "Inicio - cliente $Tenant - equipo $env:COMPUTERNAME - instalador rev 2026-12-30-a"
+  if (-not $Es64) { Anotar "Windows de 32 bits: se usan los instaladores x86" }
 
   if (-not $SinGlpi) {
     Instalar-Msi-Si-Hace-Falta "glpi-agent" $GlpiMsi @(
@@ -340,6 +349,7 @@ function Instalar-Backup {
   # aunque el programa solo estuviera avisando (p. ej. "repositorio sin inicializar" antes de crearlo). Aqui se revisan los codigos de salida a mano.
   $ErrorActionPreference = "Continue"
   if ([string]::IsNullOrWhiteSpace($BackupUrl) -or [string]::IsNullOrWhiteSpace($KopiaUrl) -or [string]::IsNullOrWhiteSpace($KopiaSha)) { return }
+  if (-not $Es64) { Anotar "Aviso: Windows de 32 bits - Kopia no tiene version para 32 bits, este equipo no tendra copia de seguridad"; return }
   $dirKopia = Join-Path $env:ProgramFiles "iTier\kopia"
   $dirDatos = Join-Path $env:ProgramData "iTier\kopia"
   $cfgRepo  = Join-Path $dirDatos "repository.config"
