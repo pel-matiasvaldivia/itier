@@ -12,6 +12,7 @@ CSS y JS va embebido, así que funciona servido por cualquier servidor estático
   landing. **Generado** (no editar a mano): ver [Regenerar el manual](#regenerar-el-manual).
 - `build-manual.py` — generador de `manual.html` a partir del markdown.
 - `fonts/` — Inter (subconjunto latino, woff2). El generador la incrusta en `manual.html`; la landing la lleva ya incrustada.
+- `mail/` — logos e icono de ayuda para los correos a clientes (`docs/comunicaciones/`); se sirven en `/mail/…` (p. ej. `https://itiers.io/mail/logo.png`), así que las imágenes cargan desde cualquier dominio de la landing.
 - `docker-compose.yml` — nginx mínimo para servir ambas páginas detrás de NPM.
 
 ## Desplegar detrás del proxy que termina TLS

@@ -1,6 +1,6 @@
 # Landing de iTiers — sitio estático detrás de un proxy que termina TLS.
 #
-# Sirve index.html y manual.html con un nginx mínimo. PUBLICA su puerto en el
+# Sirve index.html, manual.html y /mail/ (imágenes de correos) con un nginx mínimo. PUBLICA su puerto en el
 # host y el proxy lo alcanza por LANDING_BIND:puerto.
 #
 # Recomendado — Cloudflare Tunnel en ESTE host: LANDING_BIND=127.0.0.1 (solo
@@ -23,6 +23,7 @@ services:
     volumes:
       - ./index.html:/usr/share/nginx/html/index.html:ro
       - ./manual.html:/usr/share/nginx/html/manual.html:ro
+      - ./mail:/usr/share/nginx/html/mail:ro      # imágenes del correo de bienvenida (docs/comunicaciones)
     ports:
       - "${LANDING_BIND:-0.0.0.0}:${LANDING_PORT:-8082}:80"
     logging:
