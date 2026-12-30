@@ -116,6 +116,7 @@ def crear_usuario(
     email: str | None = None,
     nombre: str | None = None,
     scope_client_id: int | None = None,
+    totp_requerido: bool = True,
 ) -> int:
     if client_id is None:
         rol = rol or ("admin" if is_admin else "tecnico")
@@ -123,9 +124,10 @@ def crear_usuario(
     else:
         rol = None
     cur = conn.execute(
-        "INSERT INTO users(username, password_hash, is_admin, must_change_pw, created_at, client_id, rol, email, nombre, scope_client_id) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (username, hash_password(password), int(is_admin), int(must_change_pw), _now_iso(), client_id, rol, email, nombre, scope_client_id),
+        "INSERT INTO users(username, password_hash, is_admin, must_change_pw, created_at, client_id, rol, email, nombre, scope_client_id, totp_requerido) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (username, hash_password(password), int(is_admin), int(must_change_pw), _now_iso(), client_id, rol, email, nombre, scope_client_id,
+         int(bool(totp_requerido))),
     )
     conn.commit()
     return int(cur.lastrowid)
@@ -152,6 +154,18 @@ def set_totp_secret(conn: sqlite3.Connection, uid: int, secret: str) -> None:
     conn.execute(
         "UPDATE users SET totp_secret = ?, totp_confirmed = 0 WHERE id = ?", (secret, uid)
     )
+    conn.commit()
+
+
+def requiere_2fa(user) -> bool:
+    """El 2FA es obligatorio para todo el personal; para los usuarios del portal (client_id) depende de su ajuste."""
+    if user["client_id"] is None:
+        return True
+    return bool(user["totp_requerido"])
+
+
+def set_totp_requerido(conn: sqlite3.Connection, uid: int, requerido: bool) -> None:
+    conn.execute("UPDATE users SET totp_requerido = ? WHERE id = ?", (int(bool(requerido)), uid))
     conn.commit()
 
 

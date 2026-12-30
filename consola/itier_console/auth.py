@@ -101,6 +101,15 @@ def login_post(
         # Clave temporal (alta o reinicio): primero se cambia la clave y recién después se pide / configura el 2º factor.
         request.session["stage"] = "cambiar"
         return RedirectResponse("/login/cambiar-clave", status_code=303)
+    return _segundo_factor(request, conn, user)
+
+
+def _segundo_factor(request: Request, conn: sqlite3.Connection, user: sqlite3.Row) -> RedirectResponse:
+    """Siguiente paso tras la clave: pedir / configurar el 2FA, o entrar directo si a ese usuario del portal no se le exige."""
+    if not security.requiere_2fa(user):
+        audit.registrar(conn, user["username"], "login.ok", {"metodo": "clave (sin 2FA)"})
+        _finalizar_login(request, user)
+        return RedirectResponse(_destino_post_login(request), status_code=303)
     if user["totp_secret"] and user["totp_confirmed"]:
         request.session["stage"] = "totp"
         return RedirectResponse("/login/2fa", status_code=303)
@@ -255,12 +264,8 @@ def cambiar_clave_previa_post(
         request.session["aviso_previo"] = [f"Contraseña actualizada en la consola, pero NO en {', '.join(fallos)}: avisá a un administrador (puede usar «Reiniciar clave»).", "error"]
     else:
         request.session["aviso_previo"] = ["Contraseña actualizada" + (f" también en {', '.join(oks)}" if oks else "") + ".", "ok"]
-    # Ahora sí el segundo factor: confirmar el que tiene, o configurar uno nuevo.
-    if user["totp_secret"] and user["totp_confirmed"]:
-        request.session["stage"] = "totp"
-        return RedirectResponse("/login/2fa", status_code=303)
-    request.session["stage"] = "enroll"
-    return RedirectResponse("/login/2fa/enrolar", status_code=303)
+    # Ahora sí el segundo factor (si se le exige): confirmar el que tiene, o configurar uno nuevo.
+    return _segundo_factor(request, conn, security.obtener_usuario_id(conn, int(user["id"])))
 
 
 # ── Cambio de contraseña (forzado tras el alta, o voluntario) ───────────────

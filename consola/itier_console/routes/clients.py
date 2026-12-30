@@ -148,6 +148,9 @@ def crear_usuario_portal(
     username: str = Form(...),
     password: str = Form(...),
     email: str = Form(""),
+    enviar: str = Form(""),
+    exigir_2fa: str = Form(""),
+    form_2fa: str = Form(""),
     csrf: str = Form(""),
     user: dict = Depends(require_permiso("clientes.editar")),
     conn: sqlite3.Connection = Depends(get_db),
@@ -175,9 +178,62 @@ def crear_usuario_portal(
         except ServiceError as e:
             flash(request, e.mensaje, "error")
             return RedirectResponse(f"/clientes/{slug}", status_code=303)
-    security.crear_usuario(conn, username, password, must_change_pw=True, client_id=int(cli["id"]), email=email.strip() or None)
-    audit.registrar(conn, user["user"], "portal.usuario.alta", {"cliente": cli["nombre"], "username": username, "email": email.strip() or None})
-    flash(request, f"Usuario de portal «{username}» creado. Pasale la clave; cambia clave y enrola 2FA al entrar.", "ok")
+    # Desde el formulario, el tilde decide; sin el campo del formulario (otros clientes de la API) se exige por defecto.
+    con_2fa = (exigir_2fa == "1") if form_2fa else True
+    security.crear_usuario(conn, username, password, must_change_pw=True, client_id=int(cli["id"]), email=email.strip() or None,
+                           totp_requerido=con_2fa)
+    audit.registrar(conn, user["user"], "portal.usuario.alta", {"cliente": cli["nombre"], "username": username, "email": email.strip() or None,
+                                                              "2fa": "exigido" if con_2fa else "no exigido"})
+    resultado = ("Pasale la clave; cambia clave y enrola 2FA al entrar." if con_2fa
+                 else "Pasale la clave; cambia la clave al entrar y no se le pide 2FA.")
+    nivel = "ok"
+    if enviar and email.strip():
+        cfg = request.app.state.cfg
+        if not correo.configurado(cfg):
+            resultado, nivel = "NO se envió el correo: el servidor de correo (SMTP) no está configurado. Pasale la clave por otro medio.", "error"
+        else:
+            try:
+                base = cfg.console_public_url or str(request.base_url).rstrip("/")
+                asunto, cuerpo = correo.texto_acceso_portal(cli["nombre"], f"{base}/portal", username, password, con_2fa)
+                correo.enviar(cfg, email.strip(), asunto, cuerpo)
+                resultado = f"Le enviamos las instrucciones de acceso a {email.strip()}."
+                audit.registrar(conn, user["user"], "portal.usuario.correo", {"cliente": cli["nombre"], "username": username, "a": email.strip()})
+            except ServiceError as e:
+                resultado, nivel = f"NO se pudo enviar el correo ({e.mensaje}). Pasale la clave por otro medio.", "error"
+    elif enviar:
+        resultado, nivel = "No se envió correo porque falta la dirección. Pasale la clave por otro medio.", "error"
+    flash(request, f"Usuario de portal «{username}» creado. {resultado}", nivel)
+    return RedirectResponse(f"/clientes/{slug}", status_code=303)
+
+
+@router.post("/clientes/{slug}/portal-usuarios/{uid}/2fa")
+def portal_2fa(
+    request: Request,
+    slug: str,
+    uid: int,
+    exigir: str = Form(""),
+    csrf: str = Form(""),
+    user: dict = Depends(require_permiso("clientes.editar")),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """Exigir o no el segundo factor a un usuario del portal (los del personal siempre lo llevan)."""
+    cli = onboarding.obtener_cliente_por_slug(conn, slug)
+    if not cli:
+        flash(request, "Cliente no encontrado.", "error")
+        return RedirectResponse("/clientes", status_code=303)
+    if not security.verificar_csrf(request.session, csrf):
+        flash(request, "Sesión expirada, reintentá.", "error")
+        return RedirectResponse(f"/clientes/{slug}", status_code=303)
+    u = security.obtener_usuario_id(conn, uid)
+    if not u or u["client_id"] != cli["id"]:
+        flash(request, "Usuario no encontrado para este cliente.", "error")
+        return RedirectResponse(f"/clientes/{slug}", status_code=303)
+    con_2fa = exigir == "1"
+    security.set_totp_requerido(conn, uid, con_2fa)
+    audit.registrar(conn, user["user"], "portal.usuario.2fa", {"cliente": cli["nombre"], "username": u["username"],
+                                                               "2fa": "exigido" if con_2fa else "no exigido"})
+    flash(request, (f"«{u['username']}» ahora debe usar 2FA al entrar." if con_2fa
+                    else f"«{u['username']}» ya no necesita 2FA: entra solo con su contraseña."), "ok")
     return RedirectResponse(f"/clientes/{slug}", status_code=303)
 
 

@@ -52,12 +52,15 @@
           {% for u in usuarios %}
           <div class="urow">
             <div class="u-id"><strong>{{ u.username }}</strong>
-              {% if u.totp_confirmed %}<span class="l-pill ok"><i></i>2FA activo</span>{% else %}<span class="l-pill warn"><i></i>2FA pendiente</span>{% endif %}
+              {% if not u.totp_requerido %}<span class="l-pill off">Sin 2FA</span>{% elif u.totp_confirmed %}<span class="l-pill ok"><i></i>2FA activo</span>{% else %}<span class="l-pill warn"><i></i>2FA pendiente</span>{% endif %}
               <span class="muted small">Último ingreso: {{ u.last_login or '—' }}</span></div>
             {% if puede('clientes.editar') %}
             <form method="post" action="/clientes/{{ cli.slug }}/portal-usuarios/{{ u.id }}/email" class="inline u-mail">
               <input type="hidden" name="csrf" value="{{ csrf }}"><input type="email" name="email" value="{{ u.email or '' }}" placeholder="correo para avisos" aria-label="Correo para avisos de {{ u.username }}">
               <button class="u-b" type="submit" title="Guardar correo">Guardar</button></form>
+            <form method="post" action="/clientes/{{ cli.slug }}/portal-usuarios/{{ u.id }}/2fa" class="inline">
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="exigir" value="{{ '0' if u.totp_requerido else '1' }}">
+              <button class="u-b" type="submit" title="{{ 'Dejar de exigir el segundo factor a este usuario' if u.totp_requerido else 'Volver a exigir el segundo factor' }}">{{ 'Quitar 2FA' if u.totp_requerido else 'Exigir 2FA' }}</button></form>
             <form method="post" action="/clientes/{{ cli.slug }}/portal-usuarios/{{ u.id }}/eliminar" class="inline"
                   onsubmit="return confirm('¿Eliminar el acceso de {{ u.username }}?');">
               <input type="hidden" name="csrf" value="{{ csrf }}"><button class="u-b danger" type="submit">Eliminar</button></form>
@@ -81,9 +84,16 @@
           <label>Contraseña temporal <span class="muted small">(mín. 10)</span>
             <input type="text" name="password" required>
           </label>
+          <input type="hidden" name="form_2fa" value="1">
+          <label style="flex-direction:row;align-items:center;gap:.5rem;grid-column:1/-1">
+            <input type="checkbox" name="exigir_2fa" value="1" checked style="width:auto"> Exigir segundo factor (2FA): si no lo tildás, entra solo con la contraseña y la cambia en el primer ingreso
+          </label>
+          <label style="flex-direction:row;align-items:center;gap:.5rem;grid-column:1/-1">
+            <input type="checkbox" name="enviar" value="1" checked style="width:auto"> Enviar las instrucciones de acceso al correo indicado
+          </label>
           <button class="u-btn" type="submit">Crear acceso</button>
         </form>
-        <p class="muted small">El cliente cambia la clave y enrola su 2FA en el primer ingreso.</p>
+        <p class="muted small">El cliente cambia la clave en el primer ingreso y, si exigís 2FA, también enrola el segundo factor. Si tildás el envío, el correo lleva el enlace, el usuario y la clave temporal.</p>
         {% endif %}
       </section>
       <section class="u-card">

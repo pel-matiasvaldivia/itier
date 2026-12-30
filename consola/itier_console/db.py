@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT    NOT NULL,
     totp_secret   TEXT,
     totp_confirmed INTEGER NOT NULL DEFAULT 0,
+    totp_requerido INTEGER NOT NULL DEFAULT 1,
     is_admin      INTEGER NOT NULL DEFAULT 0,
     must_change_pw INTEGER NOT NULL DEFAULT 0,
     disabled      INTEGER NOT NULL DEFAULT 0,
@@ -426,6 +427,8 @@ def _migrar(conn: sqlite3.Connection) -> None:
     for col in ("rol", "email", "nombre", "glpi_user_id", "zbx_user_id", "sync_glpi", "sync_zbx", "sync_mesh"):
         if col not in ucols:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT")
+    if "totp_requerido" not in ucols:
+        conn.execute("ALTER TABLE users ADD COLUMN totp_requerido INTEGER NOT NULL DEFAULT 1")
     if "scope_client_id" not in ucols:
         conn.execute("ALTER TABLE users ADD COLUMN scope_client_id INTEGER")
     conn.execute("UPDATE users SET rol='admin' WHERE rol IS NULL AND client_id IS NULL AND is_admin=1")

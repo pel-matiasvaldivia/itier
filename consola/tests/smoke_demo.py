@@ -1434,6 +1434,49 @@ _r = pcs.post("/login/2fa/enrolar", data={"code": pyotp.TOTP(_sec).now(), "csrf"
 if _r.url.path == "/cambiar-clave":
     _r = pcs.post("/cambiar-clave", data={"actual": "", "nueva": "Clave-Portal-Nueva1", "repetir": "Clave-Portal-Nueva1", "csrf": csrf_de(_r.text)})
 check("portal: el usuario entra", _r.url.path == "/portal", _r.url.path)
+_env_prev, _cfg_prev = _correo_svc.enviar, _correo_svc.configurado
+_correo_svc.configurado = lambda cfg: True
+_correo_svc.enviar = lambda cfg, dest, asunto, cuerpo, html=None: _enviados.append((dest, asunto, cuerpo, html))
+# Usuario de portal: el correo con el acceso se manda solo si está tildado y hay dirección
+_n = len(_enviados)
+_rp = c.post("/clientes/canal-sa/portal-usuarios", data={"username": "port.mail", "password": "Clave-Portal-9999", "email": "port@canalsa.com.ar",
+                                                          "enviar": "1", "csrf": csrf_de(c.get("/clientes/canal-sa").text)})
+check("portal: tildado «enviar» manda el correo con enlace, usuario y clave temporal",
+      len(_enviados) == _n + 1 and _enviados[-1][0] == "port@canalsa.com.ar" and "port.mail" in _enviados[-1][2]
+      and "Clave-Portal-9999" in _enviados[-1][2] and "/portal" in _enviados[-1][2] and "2FA" in _enviados[-1][2], _enviados[-1:])
+check("portal: la pantalla confirma el envío", "instrucciones de acceso a port@canalsa.com.ar" in _rp.text)
+_n = len(_enviados)
+c.post("/clientes/canal-sa/portal-usuarios", data={"username": "port.nomail", "password": "Clave-Portal-9999", "email": "p2@canalsa.com.ar",
+                                                    "csrf": csrf_de(c.get("/clientes/canal-sa").text)})
+check("portal: sin tildar no se manda nada", len(_enviados) == _n)
+_rp = c.post("/clientes/canal-sa/portal-usuarios", data={"username": "port.sinmail", "password": "Clave-Portal-9999", "email": "",
+                                                          "enviar": "1", "csrf": csrf_de(c.get("/clientes/canal-sa").text)})
+check("portal: tildado pero sin dirección avisa que no se envió", "falta la dirección" in _rp.text)
+_correo_svc.enviar, _correo_svc.configurado = _env_prev, _cfg_prev
+# 2FA opcional para usuarios del portal
+_cl = c.get("/clientes/canal-sa").text
+check("portal: el formulario trae el tilde «Exigir segundo factor» marcado", 'name="exigir_2fa" value="1" checked' in _cl)
+c.post("/clientes/canal-sa/portal-usuarios", data={"username": "sin.2fa", "password": "Clave-Temporal-77", "email": "", "form_2fa": "1",
+                                                  "csrf": csrf_de(_cl)})
+_s2 = _conn.execute("SELECT id, totp_requerido FROM users WHERE username='sin.2fa'").fetchone()
+check("portal: sin el tilde se crea sin exigir 2FA", _s2 and _s2["totp_requerido"] == 0)
+_ts = TestClient(app, follow_redirects=True)
+_rs = _ts.post("/login", data={"username": "sin.2fa", "password": "Clave-Temporal-77", "csrf": csrf_de(_ts.get("/login").text)})
+check("portal sin 2FA: entra primero a cambiar la clave temporal", _rs.url.path == "/login/cambiar-clave", _rs.url.path)
+_rs = _ts.post("/login/cambiar-clave", data={"nueva": "Clave-Definitiva-77", "repetir": "Clave-Definitiva-77", "csrf": csrf_de(_rs.text)})
+check("portal sin 2FA: tras cambiar la clave entra directo, sin pedir 2FA", _rs.url.path == "/portal" and "2fa" not in _rs.url.path, _rs.url.path)
+check("portal sin 2FA: ya tiene sesión activa", _ts.get("/portal/tickets").status_code == 200)
+_ts2 = TestClient(app, follow_redirects=True)
+_r2 = _ts2.post("/login", data={"username": "sin.2fa", "password": "Clave-Definitiva-77", "csrf": csrf_de(_ts2.get("/login").text)})
+check("portal sin 2FA: los ingresos siguientes son solo con la contraseña", _r2.url.path == "/portal", _r2.url.path)
+c.post(f"/clientes/canal-sa/portal-usuarios/{_s2['id']}/2fa", data={"exigir": "1", "csrf": csrf_de(c.get("/clientes/canal-sa").text)})
+check("portal: el panel puede volver a exigir el 2FA", _conn.execute("SELECT totp_requerido FROM users WHERE id=?", (_s2["id"],)).fetchone()[0] == 1)
+_ts3 = TestClient(app, follow_redirects=True)
+_r3 = _ts3.post("/login", data={"username": "sin.2fa", "password": "Clave-Definitiva-77", "csrf": csrf_de(_ts3.get("/login").text)})
+check("portal: al exigirlo de nuevo, el siguiente ingreso pide enrolar el 2FA", _r3.url.path == "/login/2fa/enrolar", _r3.url.path)
+c.post(f"/clientes/canal-sa/portal-usuarios/{_s2['id']}/2fa", data={"exigir": "0", "csrf": csrf_de(c.get("/clientes/canal-sa").text)})
+check("portal: el panel puede quitar el 2FA", _conn.execute("SELECT totp_requerido FROM users WHERE id=?", (_s2["id"],)).fetchone()[0] == 0)
+check("2FA: al personal no se le puede quitar (siempre exigido)", security_mod.requiere_2fa(_conn.execute("SELECT * FROM users WHERE username='admin'").fetchone()) if (security_mod := __import__("itier_console.security", fromlist=["x"])) else False)
 _r = pcs.post("/portal/tickets/nuevo", data={"titulo": "No imprime el plotter", "contenido": "Desde ayer", "prioridad": "3", "csrf": csrf_de(pcs.get("/portal/tickets/nuevo").text)})
 _tp_ = int(re.search(r"/portal/tickets/(\d+)", _r.url.path).group(1))
 check("portal: el ticket abierto desde el portal queda con su origen", _conn.execute("SELECT canal, remitente FROM ticket_origen WHERE ticket_id=?", (_tp_,)).fetchone()["canal"] == "portal")

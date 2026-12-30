@@ -47,6 +47,27 @@ def texto_instalacion(nombre_cliente: str, url: str, dias: int) -> tuple[str, st
     return asunto, cuerpo
 
 
+def texto_acceso_portal(nombre_cliente: str, url: str, usuario: str, clave: str, con_2fa: bool = True) -> tuple[str, str]:
+    """Correo con el acceso de un usuario del portal del cliente (ve sus tickets y equipos)."""
+    asunto = f"Tu acceso al portal de soporte iTiers — {nombre_cliente}"
+    cuerpo = (
+        f"Hola,\n\n"
+        f"Ya tenés acceso al portal de soporte de {nombre_cliente}, donde podés pedir ayuda,\n"
+        f"seguir tus casos y ver los equipos de tu empresa.\n\n"
+        f"  Enlace:  {url}\n"
+        f"  Usuario: {usuario}\n"
+        f"  Clave temporal: {clave}\n\n"
+        f"Primer ingreso:\n"
+        f"  1. Entrá al enlace con el usuario y la clave temporal.\n"
+        f"  2. Elegí una contraseña nueva (mínimo 10 caracteres).\n"
+        + ("  3. Activá el segundo factor (2FA): escaneá el código QR con Google Authenticator,\n"
+           "     Microsoft Authenticator o Aegis y escribí el código de 6 dígitos.\n\n" if con_2fa else "\n") +
+        f"La clave es temporal: cambiala hoy mismo y borrá este correo después. No la compartas.\n"
+        f"Ante cualquier duda, respondé este correo.\n"
+    )
+    return asunto, cuerpo
+
+
 def enviar(cfg, destinatario: str, asunto: str, cuerpo: str, html: str | None = None) -> None:
     if not configurado(cfg):
         raise ServiceError("El envío de correo no está configurado (ITIER_SMTP_HOST / ITIER_SMTP_FROM).")
